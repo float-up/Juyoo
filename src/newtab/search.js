@@ -224,16 +224,17 @@ export function buildRows({ query = '', scope = null, results = [], shortcuts = 
     return { rows: suggestions.map(shortcut => ({ type: 'shortcut', shortcut })), selected: 0 };
   }
   const text = String(query).trim();
+  const target = resolveInput(text);
   let action = null;
   if (!text) {
     if (scope) action = { type: 'url', url: `https://${scope.domains[0]}/`, label: `打开 ${scope.name}`, record: true };
+  } else if (target.url) {
+    // A URL edited from a candidate should open directly, including inside a scope.
+    action = { type: 'url', url: target.url, label: `打开 ${target.url}`, record: true, typedUrl: true };
   } else if (scope?.searchUrl) {
     action = { type: 'url', url: scope.searchUrl.replace(/%s/g, encodeURIComponent(text)), label: `在 ${scope.name} 中搜索「${text}」`, record: false };
   } else {
-    const target = resolveInput(text);
-    action = target.url
-      ? { type: 'url', url: target.url, label: `打开 ${target.url}`, record: true, typedUrl: true }
-      : { type: 'search', text: engineQuery(text, scope), label: `搜索「${text}」` };
+    action = { type: 'search', text: engineQuery(text, scope), label: `搜索「${text}」` };
   }
   const resultRows = results.map(result => ({ type: 'result', ...result }));
   // Empty input: suggestions are listed, but Enter only opens one after ↑/↓ picks it.

@@ -52,6 +52,8 @@ let scope = null;
 let rows = [];
 let selected = -1;
 let navigated = false; // the user moved the selection since the last keystroke
+let queryText = ''; // typed text stays separate from the URL preview during navigation
+let previewing = false;
 
 const stored = await chrome.storage.local.get(['newtabShortcuts', 'newtabFrequent', 'appearance', 'newtabEscapeClose', Wallpaper.STORAGE_KEY]);
 window.SidebarAppearance?.apply(stored.appearance);
@@ -132,8 +134,8 @@ setTimeout(() => {
 // `background`: new data arrived while the input did not change; keep the user's selection.
 function update({ background = false } = {}) {
   if (composing) return;
-  if (!background) navigated = false;
-  const text = input.value;
+  if (!background) { navigated = false; previewing = false; queryText = input.value; }
+  const text = queryText;
   const parsed = scope ? null : parseShortcutInput(text, shortcuts);
   if (parsed?.activate) { setScope(parsed.activate, parsed.rest); return; }
   if (parsed?.suggestions) { render(buildRows({ suggestions: parsed.suggestions }), { keep: background && navigated }); return; }
@@ -249,14 +251,20 @@ function render(built, { keep = false } = {}) {
   list.hidden = !rows.length;
   input.setAttribute('aria-expanded', String(!!rows.length));
   const kept = keptSignature ? rows.findIndex(row => rowSignature(row) === keptSignature) : -1;
-  select(kept >= 0 ? kept : built.selected);
+  select(kept >= 0 ? kept : built.selected, { preview: keep && previewing });
 }
-function select(index) {
+function select(index, { preview = false } = {}) {
   const previous = selected;
   selected = rows.length ? Math.max(-1, Math.min(index, rows.length - 1)) : -1;
   [...list.children].forEach((item, position) => item.setAttribute('aria-selected', String(position === selected)));
   if (selected >= 0) { input.setAttribute('aria-activedescendant', `row-${selected}`); if (selected !== previous) list.children[selected].scrollIntoView({ block: 'nearest' }); }
   else input.removeAttribute('aria-activedescendant');
+  if (preview || previewing) {
+    const value = preview ? rows[selected]?.url || queryText : queryText;
+    // Programmatic changes do not fire input: keep the original candidates until an edit.
+    if (input.value !== value) { input.value = value; input.setSelectionRange(value.length, value.length); }
+  }
+  previewing = preview;
 }
 
 // ---------- Actions ----------
@@ -308,7 +316,7 @@ async function navigate(message, index, newTab) {
   catch (error) { stopOpening(); toast(error.message, { error: true }); }
 }
 async function searchEngine({ newTab = false } = {}) {
-  const text = engineQuery(input.value, scope);
+  const text = engineQuery(queryText, scope);
   if (!text) return;
   navigate({ type: 'newtab:search', text }, rows.findIndex(row => row.type === 'search' && row.text === text), newTab);
 }
@@ -347,7 +355,7 @@ input.addEventListener('keydown', event => {
     if (!rows.length) return;
     const next = selected + delta;
     navigated = true;
-    select(next < 0 ? rows.length - 1 : next >= rows.length ? 0 : next);
+    select(next < 0 ? rows.length - 1 : next >= rows.length ? 0 : next, { preview: true });
   };
   if (event.key === 'ArrowDown' || (isMac && event.ctrlKey && event.key === 'n')) move(1);
   else if (event.key === 'ArrowUp' || (isMac && event.ctrlKey && event.key === 'p')) move(-1);
