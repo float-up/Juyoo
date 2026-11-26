@@ -237,6 +237,33 @@ async function unsplitTab(windowId, tabId) {
   if (typeof chrome.tabs.unsplit !== 'function') throw new Error('当前 Chrome 版本不支持取消分屏');
   await chrome.tabs.unsplit(tab.splitViewId);
 }
+// Pins may be closed or have a stale binding; resolve both sides before opening anything.
+async function splitPinTabs(message) {
+  const { windowId, side } = message;
+  if (typeof chrome.tabs.createSplit !== 'function') throw new Error('当前 Chrome 版本不支持分屏，请升级到 Chrome 155 或更高版本');
+  const { pins, bindings } = await read();
+  const map = bindings[windowId] || {};
+  const resolve = async (pinId, tabId) => {
+    if (pinId != null) {
+      const pin = pins.find(item => item.id === pinId);
+      if (!pin) throw new Error('Pin 已被移除，请重新选择');
+      const bound = Number.isInteger(map[pinId]) ? await chrome.tabs.get(map[pinId]).catch(() => null) : null;
+      return { pinId, tab: bound?.windowId === windowId ? bound : null };
+    }
+    const tab = await chrome.tabs.get(tabId);
+    if (tab.windowId !== windowId) throw new Error('标签页已移到其他窗口，请重试');
+    return { tab };
+  };
+  const source = await resolve(message.pinId, message.tabId);
+  const target = await resolve(message.targetPinId, message.targetTabId);
+  if ((source.pinId != null && source.pinId === target.pinId) || (source.tab && source.tab.id === target.tab?.id)) return;
+  if (isSplitTab(target.tab)) throw new Error('目标标签页已在分屏中，请先取消分屏');
+  if (!!source.tab?.pinned !== !!target.tab?.pinned) throw new Error('Chrome 固定标签页只能与固定标签页分屏');
+  const ensureOpen = async entry => entry.tab?.id ?? (await change({ type: 'OPEN_PIN', windowId, pinId: entry.pinId, active: false })).tabId;
+  const tabId = await ensureOpen(source);
+  const targetTabId = await ensureOpen(target);
+  await splitTabs(windowId, tabId, targetTabId, side);
+}
 async function snapshot(windowId) {
   const [{ pins, folders, bindings }, tabs] = await Promise.all([read(), chrome.tabs.query({ windowId })]);
   const map = bindings[windowId] || {};
@@ -247,7 +274,7 @@ async function snapshot(windowId) {
       const tab = byId.get(map[pin.id]);
       const currentUrl = tab?.url || '';
       const navigated = !!currentUrl && currentUrl !== pin.url;
-      return { ...pin, currentUrl, navigated, splitViewId: tab?.splitViewId ?? -1, active: tab?.active === true, loading: tab?.status === 'loading', tabId: tab?.id, status: !tab ? 'closed' : tab.active ? 'active' : tab.status === 'loading' ? 'loading' : 'open' };
+      return { ...pin, currentUrl, navigated, pinned: tab?.pinned === true, splitViewId: tab?.splitViewId ?? -1, active: tab?.active === true, loading: tab?.status === 'loading', tabId: tab?.id, status: !tab ? 'closed' : tab.active ? 'active' : tab.status === 'loading' ? 'loading' : 'open' };
     }),
     folders,
     tabs: tabs.filter(tab => !used.has(tab.id) && !pendingNavigationTabs.has(tab.id))
@@ -256,7 +283,8 @@ async function snapshot(windowId) {
 async function change(message) {
   const { type, windowId, tabId, pinId, index, folderId } = message;
   if (type === 'SPLIT_TABS' || type === 'UNSPLIT_TAB') {
-    if (type === 'SPLIT_TABS') await splitTabs(windowId, tabId, message.targetTabId, message.side);
+    if (type === 'SPLIT_TABS' && (pinId != null || message.targetPinId != null)) await splitPinTabs(message);
+    else if (type === 'SPLIT_TABS') await splitTabs(windowId, tabId, message.targetTabId, message.side);
     else await unsplitTab(windowId, tabId);
     refresh(windowId);
     return;
@@ -304,8 +332,8 @@ async function change(message) {
     map[item.id] = tabId;
   } else if (type === 'OPEN_PIN' && pin) {
     const existing = map[pinId] && await chrome.tabs.get(map[pinId]).catch(() => null);
-    if (existing && existing.windowId === windowId) await chrome.tabs.update(existing.id, { active: true });
-    else { const tab = await chrome.tabs.create({ windowId, url: pin.url }); map[pinId] = tab.id; }
+    if (existing && existing.windowId === windowId) { if (message.active !== false) await chrome.tabs.update(existing.id, { active: true }); }
+    else { const tab = await chrome.tabs.create({ windowId, url: pin.url, ...(message.active === false ? { active: false } : {}) }); map[pinId] = tab.id; }
   } else if (type === 'CLOSE_PIN' && map[pinId]) {
     const existing = await chrome.tabs.get(map[pinId]).catch(() => null);
     if (existing?.windowId === windowId) await chrome.tabs.remove(existing.id);
@@ -381,6 +409,7 @@ async function change(message) {
     ));
   }
   refresh();
+  if (type === 'OPEN_PIN') return { tabId: map[pinId], ...(warning ? { warning } : {}) };
   return warning ? { warning } : undefined;
 }
 async function peekStatus(tab) {

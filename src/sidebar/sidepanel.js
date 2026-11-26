@@ -408,20 +408,31 @@ function tabMoveIndex(fromIndex, toIndex, side) {
   return toIndex + (side === 'after' ? 1 : 0) - (Number.isInteger(fromIndex) && fromIndex < toIndex ? 1 : 0);
 }
 function bindPositionDrop(el, getEntry) {
+  const zone = event => {
+    const { kind, item } = getEntry();
+    if (kind === 'pin' && canSplitWith(item, kind)) {
+      if (!item.superPin) return tabDropZone(el, event, true);
+      const rect = el.getBoundingClientRect();
+      const x = (event.clientX - rect.left) / rect.width;
+      if (x >= .25 && x <= .75) return x < .5 ? 'split-left' : 'split-right';
+    }
+    return dropPosition(el, event, item.superPin ? 'super' : kind);
+  };
   el.ondragover = event => {
     if (!drag || (getEntry().item.superPin && drag.kind === 'folder')) return;
     event.preventDefault(); event.stopPropagation();
-    document.querySelectorAll('.over,.drop-before,.drop-after').forEach(node => node.classList.remove('over', 'drop-before', 'drop-after'));
-    const side = dropPosition(el, event, getEntry().item.superPin ? 'super' : getEntry().kind);
+    document.querySelectorAll(DROP_MARKS).forEach(node => node.classList.remove(...DROP_CLASSES));
+    const side = zone(event);
     el.classList.add(side === 'inside' ? 'over' : `drop-${side}`);
   };
-  el.ondragleave = () => el.classList.remove('over', 'drop-before', 'drop-after');
+  el.ondragleave = event => { if (!el.contains(event.relatedTarget)) el.classList.remove(...DROP_CLASSES); };
   el.ondrop = event => {
     event.preventDefault(); event.stopPropagation();
     const { kind, item } = getEntry();
-    if (item.superPin && drag?.kind === 'folder') return;
-    const side = dropPosition(el, event, item.superPin ? 'super' : kind);
-    if (side === 'inside') drop('pin', state.pins.length, null, item.id).catch(showError);
+    if (!drag || (item.superPin && drag.kind === 'folder')) return;
+    const side = zone(event);
+    if (side.startsWith('split-')) splitItems(drag, { kind, id: item.id }, side.slice(6)).catch(showError);
+    else if (side === 'inside') drop('pin', state.pins.length, null, item.id).catch(showError);
     else {
       const parentId = (kind === 'folder' ? item.parentId : item.folderId) || null;
       drop('pin', state.pins.length, null, parentId, false, { kind, id: item.id, side }, item.superPin === true).catch(showError);
@@ -429,13 +440,23 @@ function bindPositionDrop(el, getEntry) {
     clearDrag();
   };
 }
-function canSplitWith(target) {
-  if (!SPLIT_SUPPORTED || drag?.kind !== 'tab' || drag.id === target.id || isSplit(target)) return false;
-  const source = state.tabs.find(tab => tab.id === drag.id);
+function splitItems(source, target, side = 'right') {
+  return send('SPLIT_TABS', {
+    ...(source.kind === 'pin' ? { pinId: source.id } : { tabId: source.id }),
+    ...(target.kind === 'pin' ? { targetPinId: target.id } : { targetTabId: target.id }), side,
+  });
+}
+function canSplitWith(target, targetKind = 'tab', sourceRef = drag) {
+  if (!SPLIT_SUPPORTED || !['pin', 'tab'].includes(sourceRef?.kind) || isSplit(target)) return false;
+  if (sourceRef.kind === targetKind && sourceRef.id === target.id) return false;
+  const source = (sourceRef.kind === 'pin' ? state.pins : state.tabs).find(item => item.id === sourceRef.id);
+  const sourceTabId = sourceRef.kind === 'pin' ? source?.tabId : source?.id;
+  const targetTabId = targetKind === 'pin' ? target.tabId : target.id;
+  if (Number.isInteger(sourceTabId) && sourceTabId === targetTabId) return false;
   return !!source && !!source.pinned === !!target.pinned;
 }
 function bindTabDrop(el, getEntry) {
-  const zone = event => drag?.kind === 'tab' ? tabDropZone(el, event, canSplitWith(getEntry().item)) : 'before';
+  const zone = event => tabDropZone(el, event, canSplitWith(getEntry().item));
   el.ondragover = event => {
     if (!drag) return;
     event.preventDefault(); event.stopPropagation();
@@ -449,7 +470,7 @@ function bindTabDrop(el, getEntry) {
     const { item, index } = getEntry();
     const side = zone(event);
     if (drag?.kind === 'tab' && drag.id === item.id) { clearDrag(); return; }
-    if (side.startsWith('split-')) send('SPLIT_TABS', { tabId: drag.id, targetTabId: item.id, side: side.slice(6) }).catch(showError);
+    if (side.startsWith('split-')) splitItems(drag, { kind: 'tab', id: item.id }, side.slice(6)).catch(showError);
     else {
       const source = drag?.kind === 'tab' ? state.tabs.find(tab => tab.id === drag.id) : null;
       drop('tab', index, tabMoveIndex(source?.index, item.index, side)).catch(showError);
@@ -641,7 +662,7 @@ function markSplitRows() {
     entry.el.classList.toggle('split-start', joinedAfter && !joinedBefore);
     entry.el.classList.toggle('split-end', joinedBefore && !joinedAfter);
   });
-  for (const entry of pinRows.values()) entry.el.classList.toggle('split', isSplit(entry.item) && !entry.item.superPin);
+  for (const entry of pinRows.values()) entry.el.classList.toggle('split', isSplit(entry.item));
 }
 const contextMenu = document.querySelector('#context-menu');
 let contextMenuReturnFocus = null;
@@ -656,10 +677,12 @@ function rowMenuItems(kind, entry) {
   const items = [];
   const tabId = kind === 'pin' ? item.tabId : item.id;
   if (isSplit(item) && Number.isInteger(tabId)) items.push({ label: '取消分屏', icon: 'unsplit', action: () => send('UNSPLIT_TAB', { tabId }) });
-  else if (kind === 'tab' && SPLIT_SUPPORTED) {
-    const active = state.tabs.find(tab => tab.active);
-    if (active && active.id !== item.id && !isSplit(active) && !!active.pinned === !!item.pinned) {
-      items.push({ label: '与当前标签页分屏', icon: 'split', action: () => send('SPLIT_TABS', { tabId: item.id, targetTabId: active.id, side: 'right' }) });
+  else if (SPLIT_SUPPORTED) {
+    const activePin = state.pins.find(pin => pin.active || pin.status === 'active');
+    const active = activePin || state.tabs.find(tab => tab.active);
+    const activeKind = activePin ? 'pin' : 'tab';
+    if (active && canSplitWith(active, activeKind, { kind, id: item.id })) {
+      items.push({ label: '与当前标签页分屏', icon: 'split', action: () => splitItems({ kind, id: item.id }, { kind: activeKind, id: active.id }) });
     }
   }
   if (item.superPin) return items;
