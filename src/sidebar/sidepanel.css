@@ -73,6 +73,7 @@ h2 .count { display: inline-grid; place-items: center; min-width: 20px; height: 
 .split-badge { display: none; width: 14px; height: 14px; color: var(--accent-fg); opacity: .75; transition: opacity .12s; }
 .row.split .split-badge { display: block; position: absolute; right: 11px; top: 50%; margin-top: -7px; }
 .row.split:hover .split-badge, .row.split:focus-within .split-badge { opacity: 0; }
+.row.super-pin.split .split-badge { width: 10px; height: 10px; right: 4px; top: auto; bottom: 4px; margin-top: 0; opacity: .75; }
 .row.split { --row-bg: color-mix(in srgb, var(--accent) 6%, var(--bg)); }
 .row.split:hover { --row-bg: color-mix(in srgb, var(--accent) 10%, var(--bg)); }
 .row.split.active { --row-bg: var(--active); }
@@ -122,7 +123,7 @@ body:has(#sidebar[hidden]) #super-pins-host { display: none; }
 #super-pins .super-pin { --row-bg: var(--surface); height: 42px; min-height: 0; justify-content: center; padding: 0; background: var(--row-bg); border: 1px solid var(--line); border-radius: 11px; box-shadow: var(--shadow-sm); transition: background-color .12s, border-color .12s, box-shadow .15s, transform .15s var(--ease); }
 #super-pins .super-pin:hover { --row-bg: var(--surface); border-color: var(--line-strong); box-shadow: var(--shadow-md); transform: translateY(-1px); }
 #super-pins .super-pin.active { --row-bg: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
-#super-pins .super-pin.active::after { content: ""; position: absolute; bottom: 4px; left: 50%; width: 12px; height: 3px; margin-left: -6px; border-radius: 3px; background: var(--accent); }
+#super-pins .super-pin.active:not(.drop-split-left):not(.drop-split-right)::after { content: ""; position: absolute; bottom: 4px; left: 50%; width: 12px; height: 3px; margin-left: -6px; border-radius: 3px; background: var(--accent); }
 .super-pin .row-icon, .super-pin .favicon, .super-pin .fallback-icon { width: 18px; height: 18px; }
 #super-pins .drop-before { box-shadow: inset 3px 0 var(--accent); }
 #super-pins .drop-after { box-shadow: inset -3px 0 var(--accent); }

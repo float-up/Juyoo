@@ -73,6 +73,46 @@ test('Pin display name can be changed without changing its URL or binding', asyn
   assert.equal(app.session.bindings[10].pin, 7);
   await assert.rejects(app.change({ type: 'UPDATE_PIN', windowId: 10, pinId: 'pin', name: '   ' }), /不能为空/);
 });
+test('editing a Pin URL preserves its name, placement and live tabs across windows', async () => {
+  const pin = { id: 'pin', title: 'My page', url: 'https://old.example/', faviconUrl: 'https://old.example/icon.png', folderId: 'folder', order: 1, superPin: false };
+  const bindings = { 10: { pin: 7 }, 11: { pin: 8 } };
+  const tabs = [{ id: 7, windowId: 10, index: 0, url: pin.url }, { id: 8, windowId: 11, index: 0, url: pin.url }];
+  const app = setup({ pins: [pin], folders: [{ id: 'folder', name: 'Docs', order: 0 }], bindings, tabs });
+  const updates = [];
+  app.chrome.tabs.update = async (...args) => updates.push(args);
+  const url = 'https://new.example/docs?query=a%20b&next=1#section';
+  await app.change({ type: 'UPDATE_PIN', windowId: 10, pinId: 'pin', url: ` ${url} ` });
+  assert.deepEqual(app.local.pins, [{ ...pin, url, faviconUrl: '' }]);
+  assert.deepEqual(app.session.bindings, bindings);
+  assert.deepEqual(updates, []);
+  assert.deepEqual(app.moves, []);
+  assert.deepEqual(app.created, []);
+  const snapshot = await vm.runInContext('snapshot(10)', app.context);
+  assert.equal(snapshot.pins[0].url, url);
+  assert.equal(snapshot.pins[0].currentUrl, pin.url);
+  assert.equal(snapshot.pins[0].navigated, true);
+});
+test('closed icon Pins reopen using the edited URL, including internal and file URLs', async () => {
+  for (const url of ['https://example.com/?value=' + 'x'.repeat(500) + '#section', 'chrome://extensions/', 'file:///tmp/pin.html']) {
+    const app = setup({ pins: [{ id: 'pin', title: 'Shortcut', url: 'https://old.example/', superPin: true, order: 0 }] });
+    await app.change({ type: 'UPDATE_PIN', windowId: 10, pinId: 'pin', url });
+    await app.change({ type: 'OPEN_PIN', windowId: 10, pinId: 'pin' });
+    assert.deepEqual(app.created, [{ windowId: 10, url }]);
+    assert.equal(app.local.pins[0].superPin, true);
+    assert.equal(app.local.pins[0].title, 'Shortcut');
+  }
+});
+test('invalid Pin URL edits and removed Pins fail without saving changes', async () => {
+  const original = { id: 'pin', title: 'Keep', url: 'https://example.com/', faviconUrl: 'icon.png', order: 0 };
+  const app = setup({ pins: [original] });
+  for (const url of ['', '  ', null, 123, 'example.com', 'not a url', 'javascript:alert(1)', 'data:text/html,test']) {
+    await assert.rejects(app.change({ type: 'UPDATE_PIN', windowId: 10, pinId: 'pin', url }), /链接/);
+    assert.deepEqual(app.local.pins, [original]);
+  }
+  await assert.rejects(app.change({ type: 'UPDATE_PIN', windowId: 10, pinId: 'missing', url: 'https://new.example/' }), /不存在/);
+  await app.change({ type: 'UPDATE_PIN', windowId: 10, pinId: 'pin', url: original.url });
+  assert.deepEqual(app.local.pins, [original], 'saving an unchanged URL keeps its favicon');
+});
 test('chrome internal pages can be pinned and move to the front of normal tabs', async () => {
   const app = setup({ tabs: [
     { id: 1, windowId: 10, index: 0, pinned: true, url: 'https://native.example/' },
