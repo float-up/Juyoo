@@ -106,7 +106,16 @@ async function returnPeekToTab(tab) {
   if (!peek || peek.tabId !== tab.id) throw new Error('当前页面不是插件创建的悬浮窗口');
   const origin = await chrome.windows.get(peek.originWindowId).catch(() => null);
   if (origin?.type === 'normal') {
-    await chrome.tabs.move(tab.id, { windowId: origin.id, index: -1 });
+    const [tabs, { bindings = {} }] = await Promise.all([
+      chrome.tabs.query({ windowId: origin.id }), chrome.storage.session.get('bindings')
+    ]);
+    const boundIds = new Set(Object.values(bindings[origin.id] || {}));
+    const first = tabs.sort((a, b) => a.index - b.index).find(item => !item.pinned && !boundIds.has(item.id));
+    // Insert before the first ordinary tab, without separating a Pin/Tab split pair.
+    const index = first && isSplitTab(first)
+      ? Math.min(...tabs.filter(item => item.splitViewId === first.splitViewId).map(item => item.index))
+      : first?.index ?? tabs.length;
+    await chrome.tabs.move(tab.id, { windowId: origin.id, index });
     await chrome.tabs.update(tab.id, { active: true });
     await chrome.windows.update(origin.id, { focused: true });
   } else {
