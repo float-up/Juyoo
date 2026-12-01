@@ -363,9 +363,17 @@ async function change(message) {
     placeItem(pins, folders, pin, 'pin', message);
   } else if (type === 'UPDATE_PIN') {
     if (!pin) throw new Error('Pin 不存在');
-    const name = String(message.name || '').trim();
-    if (!name) throw new Error('Pin 名称不能为空');
-    pin.title = name;
+    if ('url' in message) {
+      const url = typeof message.url === 'string' ? message.url.trim() : '';
+      if (!url) throw new Error('链接不能为空');
+      if (!isPinnableUrl(url)) throw new Error('请输入有效的完整链接，支持 http://、https://、chrome://、file:// 等地址');
+      if (url !== pin.url) { pin.url = url; pin.faviconUrl = ''; }
+    }
+    if ('name' in message || !('url' in message)) {
+      const name = String(message.name || '').trim();
+      if (!name) throw new Error('Pin 名称不能为空');
+      pin.title = name;
+    }
   } else if (type === 'CREATE_FOLDER') {
     const name = String(message.name || '').trim();
     if (name) folders.push({ id: crypto.randomUUID(), name, expanded: true, parentId: folders.some(folder => folder.id === message.parentId) ? message.parentId : null });

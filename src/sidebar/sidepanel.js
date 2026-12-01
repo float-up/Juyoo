@@ -37,18 +37,26 @@ const textDialogInput = document.querySelector('#text-dialog-input');
 const textDialogError = document.querySelector('#text-dialog-error');
 const textDialogConfirm = document.querySelector('#text-dialog-confirm');
 let textDialogResolve = null;
+let textDialogValidation = null;
+let textDialogEmptyMessage = '名称不能为空';
 function finishTextDialog(value) {
   const resolve = textDialogResolve;
   textDialogResolve = null;
   if (textDialog.open) textDialog.close();
   resolve?.(value);
 }
-function requestText({ title, description, label = '名称', value = '', confirmText = '保存' }) {
+function requestText({ title, description, label = '名称', value = '', confirmText = '保存', maxLength = 120, validate = null, emptyMessage = '名称不能为空' }) {
   if (textDialogResolve) finishTextDialog(null);
   document.querySelector('#text-dialog-title').textContent = title;
   document.querySelector('#text-dialog-description').textContent = description;
   document.querySelector('#text-dialog-label').textContent = label;
   textDialogInput.value = value;
+  if (maxLength == null) textDialogInput.removeAttribute('maxlength');
+  else textDialogInput.maxLength = maxLength;
+  textDialogInput.disabled = false;
+  textDialogConfirm.disabled = false;
+  textDialogValidation = validate;
+  textDialogEmptyMessage = emptyMessage;
   textDialogError.hidden = true;
   textDialogError.textContent = '';
   textDialogConfirm.textContent = confirmText;
@@ -56,15 +64,32 @@ function requestText({ title, description, label = '名称', value = '', confirm
   queueMicrotask(() => { textDialogInput.focus(); textDialogInput.select(); });
   return new Promise(resolve => { textDialogResolve = resolve; });
 }
-textDialogForm.addEventListener('submit', event => {
+textDialogForm.addEventListener('submit', async event => {
   event.preventDefault();
+  if (textDialogConfirm.disabled) return;
   const value = textDialogInput.value.trim();
   if (!value) {
-    textDialogError.textContent = '名称不能为空';
+    textDialogError.textContent = textDialogEmptyMessage;
     textDialogError.hidden = false;
     textDialogInput.focus();
     return;
   }
+  const resolve = textDialogResolve;
+  textDialogConfirm.disabled = true;
+  textDialogInput.disabled = true;
+  try { await textDialogValidation?.(value); }
+  catch (error) {
+    if (textDialogResolve !== resolve) return;
+    textDialogConfirm.disabled = false;
+    textDialogInput.disabled = false;
+    textDialogError.textContent = error.message;
+    textDialogError.hidden = false;
+    textDialogInput.focus();
+    return;
+  }
+  if (textDialogResolve !== resolve) return;
+  textDialogConfirm.disabled = false;
+  textDialogInput.disabled = false;
   finishTextDialog(value);
 });
 document.querySelector('#text-dialog-cancel').onclick = () => finishTextDialog(null);
@@ -684,6 +709,17 @@ function rowMenuItems(kind, entry) {
     if (active && canSplitWith(active, activeKind, { kind, id: item.id })) {
       items.push({ label: '与当前标签页分屏', icon: 'split', action: () => splitItems({ kind, id: item.id }, { kind: activeKind, id: active.id }) });
     }
+  }
+  if (kind === 'pin') {
+    if (items.length) items.push('separator');
+    items.push({ label: '修改链接', icon: 'edit', action: async () => {
+      const current = entry.item;
+      await requestText({
+        title: '修改 Pin 链接', description: '保存后，关闭并重新打开此 Pin 时使用新链接，当前页面保持不变。',
+        label: '链接', value: current.url, maxLength: null, emptyMessage: '链接不能为空',
+        validate: url => send('UPDATE_PIN', { pinId: current.id, url }),
+      });
+    } });
   }
   if (item.superPin) return items;
   if (items.length) items.push('separator');
