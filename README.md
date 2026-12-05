@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/icons/icon-128.png" width="96" height="96" alt="Juyoo">
+  <img src="assets/icons/logo.png" width="128" height="128" alt="Juyoo">
 </p>
 
 <h1 align="center">Juyoo</h1>
