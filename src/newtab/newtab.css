@@ -15,7 +15,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: 5px; background: var(--surface); color: var(--muted); font: 600 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace; }
 
 /* ---------- Spotlight ---------- */
-.spotlight { height: 100%; display: flex; flex-direction: column; align-items: center; padding: clamp(28px, 18vh, 180px) 24px 32px; }
+.spotlight { height: 100%; display: flex; flex-direction: column; align-items: center; padding: calc(clamp(100px, 18vh, 180px) + 20px) 24px 32px; }
 .search-card {
   width: min(680px, 100%);
   flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column;
@@ -70,8 +70,11 @@ kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; 
 .row.search .title, .row.url:not(.result) .title { color: var(--accent-fg); }
 
 
-/* ---------- Corner button, toast ---------- */
-.corner-button { position: fixed; right: 18px; bottom: 18px; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); box-shadow: var(--shadow-sm); color: var(--muted); transition: background-color .12s, color .12s; }
+/* An italic wordmark on the page background, separate from the search surface. */
+.page-brand { position: absolute; top: 28px; right: 32px; color: var(--muted); font-family: "Baskerville", "Palatino Linotype", "Book Antiqua", Georgia, serif; font-size: 30px; font-style: italic; font-weight: 400; line-height: 1.2; letter-spacing: -.045em; user-select: none; }
+
+/* ---------- Settings and toast ---------- */
+.corner-button { position: fixed; right: 18px; bottom: 18px; display: grid; place-items: center; flex: none; width: 38px; height: 38px; border-radius: 12px; color: var(--muted); transition: background-color .12s, color .12s; }
 .corner-button:hover { background: var(--hover); color: var(--text); }
 .toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); overflow: hidden; padding: 9px 14px; border-radius: 10px; background: var(--text); color: var(--bg); font-size: 13px; box-shadow: var(--shadow-md); animation: card-in .18s var(--ease); }
 /* "Press Esc again" hint: the bar runs out when the second press stops counting. */
@@ -186,19 +189,14 @@ html[data-wallpaper] .corner-button { color: var(--muted); background: color-mix
   .spinner { border-color: var(--accent); }
 }
 
-/* A quiet identity above the command surface. */
-.spotlight-brand { display: flex; align-items: center; gap: 10px; width: min(680px, 100%); flex: none; margin-bottom: 16px; padding: 0 6px; color: var(--text); font-size: 14px; font-weight: 650; letter-spacing: -.02em; }
-.spotlight-brand img { flex: none; }
-.brand-divider { width: 1px; height: 14px; margin: 0 2px; background: var(--line-strong); }
-.brand-caption { color: var(--muted); font-size: 12px; font-weight: 450; letter-spacing: .02em; }
 .search-card:focus-within { border-color: color-mix(in srgb, var(--accent) 48%, var(--line)); box-shadow: var(--shadow-lg), 0 0 0 3px color-mix(in srgb, var(--accent) 9%, transparent), inset 0 1px var(--highlight); }
 .search-card:focus-within .search-icon { color: var(--accent-fg); }
 .results .row { transition: background-color .12s var(--ease); }
 .results .row:hover:not([aria-selected="true"]) { background: var(--hover); }
 .results .row[aria-selected="true"] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 16%, transparent); }
-html[data-wallpaper] .spotlight-brand { width: auto; align-self: center; padding: 7px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
 @media (max-width: 560px) {
-  .spotlight { padding: 12vh 16px 24px; }
+  .page-brand { top: 20px; right: 20px; font-size: 26px; }
+  .spotlight { padding: calc(max(88px, 12vh) + 20px) 16px 24px; }
   .search-row { padding: 0 16px; gap: 10px; }
   #query { font-size: 17px; }
   .results .row { gap: 9px; padding: 8px; }
@@ -212,8 +210,8 @@ html[data-wallpaper] .spotlight-brand { width: auto; align-self: center; padding
   .shortcut-editor { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-height: 540px) {
-  .spotlight { padding-top: 20px; padding-bottom: 16px; }
-  .spotlight-brand { margin-bottom: 10px; }
+  .page-brand { top: 16px; right: 20px; font-size: 26px; }
+  .spotlight { padding-top: 96px; padding-bottom: 16px; }
   .results { max-height: none; }
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
