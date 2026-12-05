@@ -1,3 +1,4 @@
+import { commandTemplates, validateProgram } from '../shared/commands.js';
 // Spotlight search for the Juyoo new tab page. Pure functions only (no chrome.* calls),
 // shared by the new tab page and the service worker, and unit tested in Node.
 
@@ -22,6 +23,24 @@ export function validateShortcut(input, existing = [], { editingKey = null } = {
   const key = String(input?.key ?? '').trim().replace(/^\//, '').toLowerCase();
   if (!KEY_PATTERN.test(key)) return { error: '快捷词只能包含小写字母、数字、- 和 _，最长 16 个字符' };
   if (existing.some(item => item.key === key && item.key !== editingKey)) return { error: `快捷词 /${key} 已存在` };
+  if (input?.mode === 'native') {
+    const command = commandTemplates().find(item => item.id === input.command);
+    if (!command) return { error: '请选择已注册的本地搜索指令' };
+    let program;
+    if (command.id === 'local.run') {
+      const raw = input.program || input;
+      program = { executable: String(raw.executable || '').trim(),
+        args: Array.isArray(raw.args) ? [...raw.args] : String(raw.args || '').split('\n').filter(line => line !== ''),
+        cwd: String(raw.cwd || '').trim(), timeout: Number(raw.timeout || 30) };
+      const error = validateProgram(program);
+      if (error) return { error: ({ PROGRAM_PATH: '程序路径需为绝对路径或 ~/ 路径，不能包含 {query}',
+        PROGRAM_ARGS: '参数最多 32 项，每项不超过 2048 字符，总配置不超过 4096 字符',
+        PROGRAM_CWD: '工作目录需为绝对路径或 ~/ 路径', PROGRAM_TIMEOUT: '超时需为 5–120 秒的整数' })[error] };
+    }
+    return { shortcut: { key, name: String(input.name || '').trim().slice(0, 40) || command.name,
+      mode: 'native', command: command.id, provider: command.provider, domains: [], ...(program ? { program } : {}) } };
+  }
+  if (input?.mode && input.mode !== 'website') return { error: '请选择有效的执行方式' };
   const rawDomains = Array.isArray(input?.domains) ? input.domains : String(input?.domains ?? '').split(/[\s,，、]+/);
   const domains = [...new Set(rawDomains.map(normalizeDomain).filter(Boolean))];
   if (!domains.length) return { error: '请至少填写一个有效域名，例如 github.com' };
@@ -52,7 +71,7 @@ export function parseShortcutInput(text, shortcuts) {
   }
   const suggestions = shortcuts
     .filter(item => item.key.startsWith(typed) || (typed && item.name.toLowerCase().includes(typed)))
-    .sort((a, b) => (b.key === typed) - (a.key === typed) || (b.key.startsWith(typed)) - (a.key.startsWith(typed)) || a.key.localeCompare(b.key));
+    .sort((a, b) => (b.key === typed) - (a.key === typed) || Number(!!a.provider) - Number(!!b.provider) || (b.key.startsWith(typed)) - (a.key.startsWith(typed)) || a.key.localeCompare(b.key));
   return { typed, suggestions };
 }
 

@@ -16,7 +16,8 @@
     "favicon",
     "history",
     "bookmarks",
-    "topSites"
+    "topSites",
+    "nativeMessaging"
   ],
   "optional_host_permissions": [
     "http://*/*",

@@ -3,3 +3,4 @@
 // the sidebar use a `module:action` type (e.g. `newtab:record`).
 import './sidebar.js';
 import './newtab.js';
+import './commands.js';

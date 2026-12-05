@@ -1,3 +1,6 @@
+import { commandTemplates, dependencyUnavailable } from '../shared/commands.js';
+import { createCommandClient } from './command-client.js';
+import { larkError, LARK_LOGIN } from '../shared/lark.js';
 import {
   DEFAULT_SHORTCUTS, SOURCE_LABELS, buildRows, normalizeShortcuts, parseShortcutInput, rank, validateShortcut,
   parseUrl, engineQuery,
@@ -24,8 +27,9 @@ for (const extra of document.querySelectorAll('.key-list .mac-only')) extra.hidd
 // activated later, the window regaining focus, Back into a cached page, or focus ending
 // up on the page body. They never take focus away from the settings dialog.
 function focusInput({ force = false } = {}) {
-  if (settings.open) return;
+  if (settings.open || document.querySelector('#bridge-dialog').open) return;
   const active = document.activeElement;
+  if (active === list && !list.hidden) return;
   if (!force && active && active !== document.body && active !== document.documentElement && active !== input) return;
   if (document.activeElement !== input) input.focus({ preventScroll: true });
 }
@@ -53,6 +57,16 @@ let rows = [];
 let selected = -1;
 let navigated = false; // the user moved the selection since the last keystroke
 let queryText = ''; // typed text stays separate from the URL preview during navigation
+let larkState = { status: 'idle' };
+const lark = createCommandClient({ command: 'lark.search', runtime: chrome.runtime, onState: state => {
+  larkState = state.status === 'ready' ? { status: 'ready', ...state.data } : state;
+  if (scope?.provider === 'lark') renderLark();
+} });
+let programState = { status: 'idle' };
+const program = createCommandClient({ command: 'local.run', runtime: chrome.runtime, onState: state => {
+  programState = state;
+  if (scope?.provider === 'local') renderProgram();
+} });
 let previewing = false;
 
 const stored = await chrome.storage.local.get(['newtabShortcuts', 'newtabFrequent', 'appearance', 'newtabEscapeClose', Wallpaper.STORAGE_KEY]);
@@ -65,7 +79,7 @@ setTimeout(() => warm(Object.values(frequent)), 0);
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
   if (changes.appearance) window.SidebarAppearance?.apply(changes.appearance.newValue);
-  if (changes.newtabShortcuts) { shortcuts = normalizeShortcuts(changes.newtabShortcuts.newValue); renderShortcutList(); }
+  if (changes.newtabShortcuts) { shortcuts = normalizeShortcuts(changes.newtabShortcuts.newValue); renderShortcutList(); reconcileScope(); checkConfiguredBridge(); }
   if (changes.newtabEscapeClose) { escapeClose = changes.newtabEscapeClose.newValue !== false; document.querySelector('#escape-close').checked = escapeClose; }
   if (changes[Wallpaper.STORAGE_KEY]) showWallpaper(Wallpaper.normalizeWallpaper(changes[Wallpaper.STORAGE_KEY].newValue));
   if (changes.newtabFrequent) { frequent = changes.newtabFrequent.newValue || {}; update({ background: true }); }
@@ -138,6 +152,15 @@ function update({ background = false } = {}) {
   const text = queryText;
   const parsed = scope ? null : parseShortcutInput(text, shortcuts);
   if (parsed?.activate) { setScope(parsed.activate, parsed.rest); return; }
+  if (scope?.provider === 'local') {
+    if (!background) program.request({ shortcutKey: scope.key, query: text });
+    renderProgram(); return;
+  }
+  if (scope?.provider === 'lark') {
+    if (!background) lark.request(text.trim() ? { query: text.trim() } : null);
+    renderLark({ keep: background && navigated });
+    return;
+  }
   if (parsed?.suggestions) { render(buildRows({ suggestions: parsed.suggestions }), { keep: background && navigated }); return; }
   const query = text.trim();
   const searching = !!(query || scope);
@@ -152,16 +175,20 @@ function update({ background = false } = {}) {
 }
 // IME (e.g. Chinese pinyin): do not search for every intermediate letter.
 let composing = false;
-input.addEventListener('compositionstart', () => { composing = true; });
+input.addEventListener('compositionstart', () => { composing = true; if (scope?.provider === 'lark') { lark.reset(); larkState = { status: 'idle' }; renderLark(); } });
 input.addEventListener('compositionend', () => { composing = false; update(); });
 function setScope(shortcut, rest = '') {
+  program.reset(); programState = { status: 'idle' }; document.querySelector('#program-status').hidden = true;
+  lark.reset(); larkState = { status: 'idle' };
+  document.querySelector('#lark-status').hidden = true;
+  if (shortcut?.mode === 'native') remote.request(null);
   scope = shortcut;
   chip.hidden = !shortcut;
   if (shortcut) {
     chip.replaceChildren(Object.assign(document.createElement('b'), { textContent: `/${shortcut.key}` }), document.createTextNode(shortcut.name));
-    chip.title = `只搜索 ${shortcut.domains.join('、')}（Backspace 或 Esc 退出）`;
+    chip.title = shortcut.mode === 'native' ? `${shortcut.name}（Backspace 或 Esc 退出）` : `只搜索 ${shortcut.domains.join('、')}（Backspace 或 Esc 退出）`;
   }
-  input.placeholder = shortcut ? `在 ${shortcut.name} 中搜索…` : '搜索或输入网址，输入 / 使用快捷词';
+  input.placeholder = shortcut?.provider === 'local' ? '输入参数，按 Enter 执行…' : shortcut ? `在 ${shortcut.name} 中搜索…` : '搜索或输入网址，输入 / 使用快捷词';
   input.value = rest;
   update();
 }
@@ -195,7 +222,10 @@ function rowContent(row) {
   const title = document.createElement('span'); title.className = 'title';
   const sub = document.createElement('span'); sub.className = 'sub';
   let badge = '';
-  if (row.type === 'result') {
+  if (row.type === 'lark') {
+    lead.append(icon('search'));
+    title.textContent = row.title; sub.textContent = row.summary; badge = row.docType || '文档';
+  } else if (row.type === 'result') {
     lead.append(favicon(row.url));
     title.textContent = row.title || displayUrl(row.url);
     sub.textContent = displayUrl(row.url);
@@ -203,7 +233,7 @@ function rowContent(row) {
   } else if (row.type === 'shortcut') {
     lead.append(Object.assign(document.createElement('span'), { className: 'slash', textContent: '/' }));
     title.textContent = `/${row.shortcut.key}  ${row.shortcut.name}`;
-    sub.textContent = `只在 ${row.shortcut.domains.join('、')} 中搜索`;
+    sub.textContent = row.shortcut.mode === 'native' ? `本地程序 · ${row.shortcut.name}` : `只在 ${row.shortcut.domains.join('、')} 中搜索`;
     badge = 'Tab';
   } else {
     lead.append(row.type === 'search' ? icon('search') : favicon(row.url));
@@ -212,6 +242,12 @@ function rowContent(row) {
   }
   main.append(title);
   if (sub.textContent) main.append(sub);
+  if (row.type === 'lark') {
+    const date = new Date(row.updated);
+    const updated = Number.isFinite(date.getTime()) ? date.toLocaleDateString('zh-CN') : '';
+    const meta = [row.owner, updated && `更新于 ${updated}`].filter(Boolean).join(' · ');
+    if (meta) main.append(Object.assign(document.createElement('span'), { className: 'doc-meta', textContent: meta }));
+  }
   const tail = document.createElement('span'); tail.className = 'tail';
   if (badge) tail.append(Object.assign(document.createElement('span'), { className: `badge ${row.source || row.type}`, textContent: badge }));
   // The search row also shows its own shortcut, since it is often far down the list.
@@ -224,7 +260,7 @@ function rowContent(row) {
 // re-requested or re-laid out while typing.
 let rowElements = new Map();
 function rowSignature(row) {
-  return [row.type, row.url || '', row.text || '', row.title || row.label || '', row.source || '', row.shortcut?.key || ''].join('\u0001');
+  return [row.type, row.url || '', row.text || '', row.title || row.label || '', row.source || '', row.summary || '', row.owner || '', row.updated || '', row.docType || '', row.shortcut?.key || ''].join('\u0001');
 }
 function createRow(row) {
   const item = document.createElement('li');
@@ -248,6 +284,7 @@ function render(built, { keep = false } = {}) {
   });
   rowElements = next;
   if (items.length !== list.children.length || items.some((item, index) => list.children[index] !== item)) list.replaceChildren(...items);
+  if (!rows.length && document.activeElement === list) input.focus({ preventScroll: true });
   list.hidden = !rows.length;
   input.setAttribute('aria-expanded', String(!!rows.length));
   const kept = keptSignature ? rows.findIndex(row => rowSignature(row) === keptSignature) : -1;
@@ -257,8 +294,9 @@ function select(index, { preview = false } = {}) {
   const previous = selected;
   selected = rows.length ? Math.max(-1, Math.min(index, rows.length - 1)) : -1;
   [...list.children].forEach((item, position) => item.setAttribute('aria-selected', String(position === selected)));
-  if (selected >= 0) { input.setAttribute('aria-activedescendant', `row-${selected}`); if (selected !== previous) list.children[selected].scrollIntoView({ block: 'nearest' }); }
-  else input.removeAttribute('aria-activedescendant');
+  if (selected >= 0) { input.setAttribute('aria-activedescendant', `row-${selected}`); list.setAttribute('aria-activedescendant', `row-${selected}`); if (selected !== previous) list.children[selected].scrollIntoView({ block: 'nearest' }); }
+  else { input.removeAttribute('aria-activedescendant'); list.removeAttribute('aria-activedescendant'); }
+  if (scope?.mode === 'native') preview = false;
   if (preview || previewing) {
     const value = preview ? rows[selected]?.url || queryText : queryText;
     // Programmatic changes do not fire input: keep the original candidates until an edit.
@@ -266,6 +304,85 @@ function select(index, { preview = false } = {}) {
   }
   previewing = preview;
 }
+
+// ---------- Lark search status and setup ----------
+function renderLark({ keep = false } = {}) {
+  const status = document.querySelector('#lark-status');
+  const message = document.querySelector('#lark-message');
+  const hint = document.querySelector('#lark-hint');
+  const help = document.querySelector('#lark-help');
+  const retry = document.querySelector('#lark-retry');
+  status.hidden = false; hint.hidden = true; help.hidden = true; retry.hidden = true;
+  if (larkState.status === 'error') {
+    const error = larkError(larkState.error, chrome.runtime.id);
+    message.textContent = error.title; hint.textContent = error.hint; hint.hidden = false;
+    document.querySelector('#lark-command').textContent = error.command;
+    help.hidden = !error.command; retry.textContent = dependencyUnavailable(larkState.error) ? '已安装，重新检测' : '重试搜索'; retry.hidden = larkState.error === 'QUERY_TOO_LONG';
+  } else if (larkState.status === 'ready') {
+    message.textContent = larkState.results.length ? `${larkState.hasMore ? '已显示前 20 条相关文档 · ' : ''}Esc 选择结果 · ↑↓ / J K 移动 · Tab 返回输入` : '没有找到相关文档，修改关键词后按 Enter 搜索';
+    status.hidden = !message.textContent;
+  } else message.textContent = larkState.status === 'idle' ? '输入关键词搜索飞书文档（最多 30 个字符）' : larkState.status === 'waiting' ? '按 Enter 搜索' : '正在搜索飞书文档…';
+  const results = larkState.status === 'ready' ? larkState.results.map(item => ({ ...item, type: 'lark' })) : [];
+  render({ rows: results, selected: results.length ? 0 : -1 }, { keep });
+}
+async function copyLarkCommand(command) {
+  try { await navigator.clipboard.writeText(command); toast('命令已复制，请在终端执行'); }
+  catch { toast('复制失败，请手动选择并复制命令', { error: true }); }
+}
+document.querySelector('#lark-copy').onclick = () => copyLarkCommand(document.querySelector('#lark-command').textContent);
+document.querySelector('#lark-retry').onclick = () => lark.request(queryText.trim() ? { query: queryText.trim() } : null, { immediate: true, fresh: true, recheck: true });
+const installCommand = larkError('HOST_MISSING', chrome.runtime.id).command;
+document.querySelector('#lark-install-command').textContent = installCommand;
+document.querySelector('#lark-login-command').textContent = LARK_LOGIN;
+document.querySelector('#lark-copy-install').onclick = () => copyLarkCommand(installCommand);
+document.querySelector('#lark-copy-login').onclick = () => copyLarkCommand(LARK_LOGIN);
+addEventListener('pagehide', () => { program.reset(); programState = { status: 'idle' }; lark.reset(); larkState = { status: 'idle' }; });
+addEventListener('pageshow', event => { if (event.persisted && scope?.mode === 'native') { programState = { status: 'idle' }; larkState = { status: 'idle' }; update(); } });
+
+// ---------- Explicit execution for custom local programs ----------
+function renderProgram() {
+  document.querySelector('#program-status').hidden = false;
+  const message = document.querySelector('#program-message');
+  const hint = document.querySelector('#program-hint');
+  const output = document.querySelector('#program-output');
+  const errorOutput = document.querySelector('#program-error-output');
+  const loading = programState.status === 'loading';
+  document.querySelector('#program-cancel').hidden = !loading;
+  const run = document.querySelector('#program-run'); run.disabled = loading;
+  run.textContent = programState.status === 'ready' ? '再次运行' : programState.error === 'HOST_MISSING' ? '已安装，重新检测' : '运行';
+  output.hidden = errorOutput.hidden = true; output.textContent = errorOutput.textContent = '';
+  if (programState.status === 'ready') {
+    const data = programState.data;
+    message.textContent = data.exitCode === 0 ? '执行完成' : `执行失败 · 退出码 ${data.exitCode ?? '未知'}`;
+    output.textContent = data.stdout || ''; errorOutput.textContent = data.stderr || '';
+    output.hidden = !data.stdout; errorOutput.hidden = !data.stderr;
+    hint.textContent = data.stdout || data.stderr ? '' : '程序没有输出内容。';
+  } else if (programState.status === 'error') {
+    const errors = {
+      PROGRAM_PATH: '程序路径需为绝对路径或 ~/ 路径。', PROGRAM_MISSING: '找不到程序，请检查路径及脚本的解释器。',
+      PROGRAM_PERMISSION: '程序没有执行权限；Shell 脚本可通过 /bin/zsh 运行。', PROGRAM_CWD: '工作目录不存在或不是文件夹。',
+      PROGRAM_CONFIG: '指令配置已变更或被删除，请重新选择指令。',
+      OUTPUT_LIMIT: '输出超过限制，程序已停止。请在脚本中缩减输出或写入文件。',
+      TIMEOUT: '执行已超时并停止；可在指令设置中调整时限。', DISCONNECTED: '本地连接已断开，执行结果未知；请确认程序状态后再运行。',
+      HOST_MISSING: '请展开设置中的“首次连接与使用帮助”，安装本地连接后重试。',
+      UNKNOWN_COMMAND: '本地连接需要更新，请重新运行安装命令。',
+    };
+    message.textContent = programState.error === 'HOST_MISSING' ? '本地程序功能尚未启用' : '未能完成执行'; hint.textContent = errors[programState.error] || '请检查本地指令配置后重试。';
+  } else {
+    message.textContent = loading ? '正在执行…' : programState.status === 'cancelled' ? '已请求取消执行' : `按 Enter 运行 ${scope.name}`;
+    hint.textContent = loading ? '可点击取消或按 Esc 停止；关闭页面也会停止执行。' : `${scope.program.executable} · 仅手动运行`;
+  }
+  render({ rows: [], selected: -1 });
+}
+function executeProgram({ recheck = false } = {}) {
+  if (scope?.provider !== 'local' || programState.status === 'loading') return;
+  program.request({ shortcutKey: scope.key, query: queryText }, { immediate: true, fresh: true, recheck });
+}
+function cancelProgram() {
+  program.reset(); programState = { status: 'cancelled' }; renderProgram();
+}
+document.querySelector('#program-run').onclick = () => executeProgram({ recheck: true });
+document.querySelector('#program-cancel').onclick = cancelProgram;
 
 // ---------- Actions ----------
 async function send(message) {
@@ -316,6 +433,8 @@ async function navigate(message, index, newTab) {
   catch (error) { stopOpening(); toast(error.message, { error: true }); }
 }
 async function searchEngine({ newTab = false } = {}) {
+  if (scope?.provider === 'local') { executeProgram(); return; }
+  if (scope?.provider === 'lark') { submitLark(); return; }
   const text = engineQuery(queryText, scope);
   if (!text) return;
   navigate({ type: 'newtab:search', text }, rows.findIndex(row => row.type === 'search' && row.text === text), newTab);
@@ -323,7 +442,7 @@ async function searchEngine({ newTab = false } = {}) {
 async function activate(index, { newTab = false } = {}) {
   const row = rows[index];
   if (!row || opening) return;
-  if (row.type === 'shortcut') { setScope(row.shortcut); return; }
+  if (row.type === 'shortcut') { setScope(row.shortcut); if (row.shortcut.provider === 'local') executeProgram(); return; }
   const message = row.type === 'search'
     ? { type: 'newtab:search', text: row.text }
     : { type: 'newtab:open', url: row.url, title: row.title || '', record: row.type === 'result' || row.record === true };
@@ -342,6 +461,8 @@ input.addEventListener('input', () => { wakeWorker(); if (escapeGuard.armed) { e
 input.addEventListener('keydown', event => {
   // IME composition (e.g. Chinese pinyin): Enter / arrows belong to the input method.
   if (event.isComposing || event.keyCode === 229) return;
+  if (scope?.provider === 'local' && event.key === 'Enter') { event.preventDefault(); executeProgram(); return; }
+  if (scope?.provider === 'local' && event.key === 'Escape' && programState.status === 'loading') { event.preventDefault(); cancelProgram(); return; }
   if (opening) {
     // The page is about to be replaced: ignore further input. Esc only dismisses the indicator.
     if (event.key === 'Escape') stopOpening();
@@ -360,7 +481,8 @@ input.addEventListener('keydown', event => {
   if (event.key === 'ArrowDown' || (isMac && event.ctrlKey && event.key === 'n')) move(1);
   else if (event.key === 'ArrowUp' || (isMac && event.ctrlKey && event.key === 'p')) move(-1);
   else if (event.key === 'Enter' && event.shiftKey) { event.preventDefault(); searchEngine({ newTab: mod }); }
-  else if (event.key === 'Enter') { event.preventDefault(); if (selected >= 0) activate(selected, { newTab: mod }); }
+  else if (event.key === 'Enter') { event.preventDefault(); if (scope?.provider === 'lark') submitLark();
+    else if (selected >= 0) activate(selected, { newTab: mod }); }
   else if (event.key === 'Tab' && !event.shiftKey && rows[selected]?.type === 'shortcut') { event.preventDefault(); setScope(rows[selected].shortcut); }
   else if (event.key === 'Tab' && !event.shiftKey && !scope) {
     // "/git" + Tab activates the scope like "/git ".
@@ -369,13 +491,52 @@ input.addEventListener('keydown', event => {
     if (exact) { event.preventDefault(); setScope(exact); }
   } else if (event.key === 'Escape') {
     event.preventDefault();
-    if (escapeClose && escapeGuard.press() === 'close') { hideToast('escape'); closeTab(); return; }
+    if (event.repeat) return;
+    if (handleEscapeClose()) return;
+    if (scope?.provider === 'lark' && larkState.status === 'ready' && rows.length) {
+      navigated = true; select(selected < 0 ? 0 : selected); list.focus({ preventScroll: true }); return;
+    }
     if (input.value) { input.value = ''; update(); } else if (scope) setScope(null);
-    if (escapeClose) toast('再按一次 Esc 关闭标签页', { duration: ESCAPE_WINDOW, countdown: true, tag: 'escape' });
   } else if (event.key === 'Backspace' && scope && input.selectionStart === 0 && input.selectionEnd === 0) {
     event.preventDefault(); setScope(null);
   }
 });
+// Search input confirms a query; the focused results list opens documents.
+function submitLark() {
+  if (larkState.status === 'loading') return;
+  lark.request(queryText.trim() ? { query: queryText.trim() } : null,
+    { immediate: true, fresh: larkState.status === 'error' || larkState.status === 'ready' });
+}
+function handleEscapeClose() {
+  if (!escapeClose) return false;
+  if (escapeGuard.press() === 'close') { hideToast('escape'); closeTab(); return true; }
+  toast('再按一次 Esc 关闭标签页', { duration: ESCAPE_WINDOW, countdown: true, tag: 'escape' });
+  return false;
+}
+list.addEventListener('keydown', event => {
+  if (scope?.provider !== 'lark' || event.isComposing || event.keyCode === 229) return;
+  if (event.key !== 'Escape' && !['Shift', 'Meta', 'Control', 'Alt'].includes(event.key) && escapeGuard.armed) {
+    escapeGuard.reset(); hideToast('escape');
+  }
+  if (event.key === 'Escape') {
+    event.preventDefault(); if (!event.repeat) handleEscapeClose(); return;
+  }
+  if (event.key === 'Tab') {
+    event.preventDefault(); input.focus({ preventScroll: true }); return;
+  }
+  if (opening) return;
+  if (event.key === 'Enter') {
+    event.preventDefault(); activate(selected, { newTab: isMac ? event.metaKey : event.ctrlKey }); return;
+  }
+  if (event.metaKey || event.ctrlKey || event.altKey) return;
+  const key = event.key.toLowerCase();
+  const delta = key === 'arrowdown' || key === 'j' ? 1 : key === 'arrowup' || key === 'k' ? -1 : 0;
+  if (delta && rows.length) {
+    event.preventDefault(); navigated = true;
+    select((Math.max(0, selected) + delta + rows.length) % rows.length);
+  }
+});
+
 chip.addEventListener('click', () => { setScope(null); focusInput({ force: true }); });
 
 let toastTimer;
@@ -401,18 +562,43 @@ async function closeTab() {
 // ---------- Settings: shortcut words ----------
 const fields = {
   key: document.querySelector('#shortcut-key'), name: document.querySelector('#shortcut-name'),
+  executable: document.querySelector('#shortcut-executable'), args: document.querySelector('#shortcut-args'),
+  cwd: document.querySelector('#shortcut-cwd'), timeout: document.querySelector('#shortcut-timeout'),
+  mode: document.querySelector('#shortcut-mode'), command: document.querySelector('#shortcut-command'),
   domains: document.querySelector('#shortcut-domains'), searchUrl: document.querySelector('#shortcut-search'),
 };
 const formError = document.querySelector('#shortcut-error');
 const saveButton = document.querySelector('#save-shortcut');
 const cancelButton = document.querySelector('#cancel-edit');
 let editingKey = null;
+const localCommands = commandTemplates();
+fields.command.replaceChildren(...localCommands.map(command => Object.assign(document.createElement('option'), { value: command.id, textContent: command.name })));
+function renderExecutionMode() {
+  const native = fields.mode.value === 'native';
+  document.querySelector('#native-command-field').hidden = !native;
+  document.querySelector('#native-setup').hidden = !native;
+  const custom = native && fields.command.value === 'local.run';
+  document.querySelector('#custom-program-fields').hidden = !custom;
+  document.querySelector('#lark-template-help').hidden = fields.command.value !== 'lark.search';
+  for (const key of ['executable', 'args', 'cwd', 'timeout']) fields[key].disabled = !custom;
+  document.querySelector('#website-domains-field').hidden = native;
+  document.querySelector('#website-search-field').hidden = native;
+  fields.command.disabled = !native;
+  fields.domains.disabled = fields.searchUrl.disabled = native;
+}
+fields.mode.addEventListener('change', renderExecutionMode);
+fields.command.addEventListener('change', renderExecutionMode);
+fields.mode.value = 'website'; fields.command.value = localCommands[0]?.id || '';
+renderExecutionMode();
 function resetEditor() {
   editingKey = null;
   for (const field of Object.values(fields)) field.value = '';
+  fields.mode.value = 'website'; fields.command.value = localCommands[0]?.id || '';
+  fields.timeout.value = '30';
+  document.querySelector('#native-setup').open = false; renderExecutionMode();
   formError.hidden = true;
   saveButton.textContent = '添加'; cancelButton.hidden = true;
-  document.querySelector('#editor-title').textContent = '新增快捷词';
+  document.querySelector('#editor-title').textContent = '新增快捷指令';
 }
 function renderShortcutList() {
   const listEl = document.querySelector('#shortcut-list');
@@ -422,13 +608,18 @@ function renderShortcutList() {
     const info = document.createElement('span'); info.className = 'info';
     info.append(Object.assign(document.createElement('b'), { textContent: `/${shortcut.key}` }),
       Object.assign(document.createElement('span'), { textContent: shortcut.name }),
-      Object.assign(document.createElement('small'), { textContent: shortcut.domains.join(', ') + (shortcut.searchUrl ? ' · 支持站内搜索' : '') }));
+      Object.assign(document.createElement('small'), { textContent: shortcut.mode === 'native' ? `本地程序 · ${localCommands.find(item => item.id === shortcut.command)?.name || shortcut.command}` : `网站搜索 · ${shortcut.domains.join(', ')}${shortcut.searchUrl ? ' · 支持站内搜索' : ''}` }));
     const edit = Object.assign(document.createElement('button'), { type: 'button', className: 'icon-button', title: '编辑' });
     edit.setAttribute('aria-label', `编辑 /${shortcut.key}`); edit.append(icon('edit'));
     edit.onclick = () => {
       editingKey = shortcut.key;
       fields.key.value = shortcut.key; fields.name.value = shortcut.name;
-      fields.domains.value = shortcut.domains.join(', '); fields.searchUrl.value = shortcut.searchUrl;
+      fields.domains.value = shortcut.domains.join(', '); fields.searchUrl.value = shortcut.searchUrl || '';
+      fields.mode.value = shortcut.mode || 'website'; fields.command.value = shortcut.command || localCommands[0]?.id || '';
+      fields.executable.value = shortcut.program?.executable || '';
+      fields.args.value = shortcut.program?.args.join('\n') || '';
+      fields.cwd.value = shortcut.program?.cwd || ''; fields.timeout.value = String(shortcut.program?.timeout || 30);
+      renderExecutionMode();
       saveButton.textContent = '保存'; cancelButton.hidden = false; formError.hidden = true;
       document.querySelector('#editor-title').textContent = `编辑 /${shortcut.key}`;
       fields.key.focus();
@@ -440,20 +631,33 @@ function renderShortcutList() {
     return item;
   }));
 }
+function reconcileScope() {
+  if (!scope) return;
+  const next = shortcuts.find(item => item.key === scope.key);
+  if (!next) setScope(null, queryText);
+  else if (JSON.stringify(next) !== JSON.stringify(scope)) setScope(next, queryText);
+}
 async function saveShortcuts(next) {
   shortcuts = next;
   renderShortcutList();
   await chrome.storage.local.set({ newtabShortcuts: next });
-  if (scope && !next.some(item => item.key === scope.key)) setScope(null);
+  reconcileScope();
 }
 saveButton.onclick = async () => {
+  if (saveButton.disabled) return;
   const others = shortcuts.filter(item => item.key !== editingKey);
   const { shortcut, error } = validateShortcut(Object.fromEntries(Object.entries(fields).map(([key, field]) => [key, field.value])), others);
   if (error) { formError.textContent = error; formError.hidden = false; return; }
-  const next = editingKey ? shortcuts.map(item => item.key === editingKey ? shortcut : item) : [...shortcuts, shortcut];
-  await saveShortcuts(next);
-  toast(editingKey ? `已保存 /${shortcut.key}` : `已添加 /${shortcut.key}`);
-  resetEditor();
+  saveButton.disabled = true;
+  const originalKey = editingKey;
+  try {
+    if (shortcut.mode === 'native' && !await checkBridge(true)) return;
+    const next = originalKey ? shortcuts.map(item => item.key === originalKey ? shortcut : item) : [...shortcuts, shortcut];
+    await saveShortcuts(next);
+    toast(originalKey ? `已保存 /${shortcut.key}` : `已添加 /${shortcut.key}`);
+    resetEditor();
+  } catch { formError.textContent = '保存失败，请重试'; formError.hidden = false; }
+  finally { saveButton.disabled = false; }
 };
 cancelButton.onclick = resetEditor;
 document.querySelector('#reset-shortcuts').onclick = () => saveShortcuts(DEFAULT_SHORTCUTS.map(item => ({ ...item, domains: [...item.domains] })));
@@ -464,7 +668,7 @@ document.querySelector('#clear-frequent').onclick = async () => {
   update();
 };
 for (const field of Object.values(fields)) field.addEventListener('keydown', event => {
-  if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); saveButton.click(); }
+  if (field !== fields.args && event.key === 'Enter' && !event.isComposing) { event.preventDefault(); saveButton.click(); }
 });
 document.querySelector('#open-settings').onclick = () => { resetEditor(); renderShortcutList(); settings.showModal(); settings.scrollTop = 0; document.querySelector('#choose-wallpaper').focus(); };
 settings.addEventListener('close', () => focusInput({ force: true }));
@@ -566,3 +770,35 @@ setTimeout(() => showWallpaper(wallpaper), 0);
 
 renderShortcutList();
 update();
+
+// A configured native shortcut opts into the bridge even before its first execution.
+const bridgeDialog = document.querySelector('#bridge-dialog');
+document.querySelector('#bridge-install-command').textContent = installCommand;
+document.querySelector('#bridge-copy').onclick = () => copyLarkCommand(installCommand);
+document.querySelector('#bridge-close').onclick = () => bridgeDialog.close();
+document.querySelector('#bridge-recheck').onclick = async () => {
+  const button = document.querySelector('#bridge-recheck'); button.disabled = true;
+  try {
+    if (await checkBridge(true)) {
+      bridgeDialog.close();
+      toast(settings.open ? '本地连接已就绪，请重新点击保存' : '本地连接已就绪');
+    }
+  } finally { button.disabled = false; }
+};
+async function checkBridge(force = false) {
+  let response;
+  try { response = await chrome.runtime.sendMessage({ type: 'native:check', force }); }
+  catch { response = { ok: false, notify: true }; }
+  if (response?.ok) return true;
+  if (force || response?.notify) {
+    document.querySelector('#bridge-dialog-message').textContent = force
+      ? '此快捷指令需要本地桥接程序。连接成功前无法添加或保存，填写的内容已保留。'
+      : '你已配置本地快捷指令，但目前无法连接桥接程序。请安装或修复后重新检测。';
+    if (!bridgeDialog.open) bridgeDialog.showModal();
+  }
+  return false;
+}
+function checkConfiguredBridge() {
+  if (shortcuts.some(item => item.mode === 'native')) void checkBridge();
+}
+checkConfiguredBridge();
