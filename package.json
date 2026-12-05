@@ -1,8 +1,8 @@
 {
-  "name": "arcify",
+  "name": "juyoo",
   "version": "0.2.0",
   "private": true,
-  "description": "Arcify Chrome — bringing the Arc browser experience to Google Chrome.",
+  "description": "Juyoo — bringing the Arc browser experience to Google Chrome.",
   "type": "module",
   "scripts": {
     "test": "node --test \"tests/**/*.test.cjs\"",

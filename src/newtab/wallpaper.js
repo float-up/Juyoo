@@ -5,6 +5,7 @@
 // the settings are mirrored into localStorage, where wallpaper-boot.js reads them
 // synchronously before the first paint, so a new tab never flashes a plain background
 // while the full image is read and decoded.
+// Legacy storage identifier: keep it stable so Juyoo retains existing wallpaper caches.
 export const CACHE_KEY = 'arcify-wallpaper';
 export const STORAGE_KEY = 'newtabWallpaper';
 export const DEFAULTS = Object.freeze({ enabled: false, dim: 25, blur: 0, placeholder: '', version: 0 });
@@ -67,6 +68,7 @@ export async function processImage(file) {
 // ---------- IndexedDB ----------
 function openDatabase() {
   return new Promise((resolve, reject) => {
+    // Keep the legacy database name: changing it would hide the user's saved image.
     const request = indexedDB.open('arcify', 1);
     request.onupgradeneeded = () => request.result.createObjectStore('files');
     request.onsuccess = () => resolve(request.result);

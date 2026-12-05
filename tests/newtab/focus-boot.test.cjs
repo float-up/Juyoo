@@ -18,17 +18,17 @@ const BASE = 'chrome-extension://abc/src/newtab/newtab.html';
 
 test('the overridden new tab replaces itself once (no history entry) and hides until then', () => {
   const app = boot(BASE);
-  assert.deepEqual(app.replaced, [`${BASE}?arcify-focus=1`]);
+  assert.deepEqual(app.replaced, [`${BASE}?juyoo-focus=1`]);
   assert.equal(app.html.dataset.hop, '', 'body stays hidden: nothing half-rendered flashes');
   assert.deepEqual(app.states, []);
 });
 
 test('the focus-capable instance removes the marker and keeps other parameters', () => {
-  let app = boot(`${BASE}?arcify-focus=1`);
+  let app = boot(`${BASE}?juyoo-focus=1`);
   assert.deepEqual(app.replaced, []);
   assert.deepEqual(JSON.parse(JSON.stringify(app.states)), [{ state: { keep: true }, url: '/src/newtab/newtab.html' }]);
   assert.equal(app.html.dataset.hop, undefined);
-  app = boot(`${BASE}?q=1&arcify-focus=1#x`);
+  app = boot(`${BASE}?q=1&juyoo-focus=1#x`);
   assert.equal(app.states[0].url, '/src/newtab/newtab.html?q=1#x');
 });
 

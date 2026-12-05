@@ -441,7 +441,7 @@ function isExtensionPage(sender) {
   return !!base && typeof sender.url === 'string' && sender.url.startsWith(base);
 }
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
-  // `module:action` messages (e.g. `newtab:*`) belong to other Arcify modules.
+  // `module:action` messages (e.g. `newtab:*`) belong to other Juyoo modules.
   if (typeof message?.type === 'string' && message.type.includes(':')) return;
   if (message.type === 'CHANGED') return;
   if (message.type === 'PREPARE_PEEK') {

@@ -2,6 +2,7 @@
 // The full image is loaded by newtab.js (see wallpaper.js).
 (() => {
   try {
+    // Legacy cache key, shared with wallpaper.js so existing installations keep first-paint images.
     const cached = JSON.parse(localStorage.getItem('arcify-wallpaper') || 'null');
     if (cached?.enabled !== true || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(cached.placeholder || '')) return;
     const root = document.documentElement;

@@ -1,4 +1,4 @@
-// Spotlight search for the Arcify new tab page. Pure functions only (no chrome.* calls),
+// Spotlight search for the Juyoo new tab page. Pure functions only (no chrome.* calls),
 // shared by the new tab page and the service worker, and unit tested in Node.
 
 // ---------- Shortcut words ("/git github") ----------
@@ -191,7 +191,7 @@ export function rank({ query = '', scope = null, frequent = {}, topSites = [], h
     const value = decayed(entry, now);
     add('frequent', entry.url, entry.title, 1 - 1 / (1 + value));
   }
-  // Chrome's own most-visited sites back up the table until Arcify has learned enough.
+  // Chrome's own most-visited sites back up the table until Juyoo has learned enough.
   for (const site of topSites) add('frequent', site.url, site.title, 0);
   for (const item of history) {
     const visits = (item.visitCount || 0) + 2 * (item.typedCount || 0);

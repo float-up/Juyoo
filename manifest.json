@@ -1,6 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "Arcify",
+  "name": "Juyoo",
+  "short_name": "Juyoo",
   "version": "0.2.0",
   "description": "把 Arc 浏览器的体验带到 Chrome：Arc 风格侧边栏与 Spotlight 新标签页",
   "minimum_chrome_version": "116",
@@ -32,7 +33,7 @@
     "newtab": "src/newtab/newtab.html"
   },
   "action": {
-    "default_title": "切换 Arcify 侧边栏",
+    "default_title": "切换 Juyoo 侧边栏",
     "default_icon": {
       "16": "assets/icons/icon-16.png",
       "32": "assets/icons/icon-32.png",

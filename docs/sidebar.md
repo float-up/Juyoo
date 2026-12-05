@@ -1,12 +1,12 @@
-# Arcify 侧边栏
+# Juyoo 侧边栏
 
-Arcify 的两大能力之一（另一个是 [Spotlight 新标签页](newtab.md)）：把 Arc 浏览器的侧边栏体验带到 Chrome 原生侧边面板（Side Panel）——固定页面（Pin）、文件夹、顶部图标区、竖排标签、原生分屏和 Peek 链接浮窗。
+Juyoo 的两大能力之一（另一个是 [Spotlight 新标签页](newtab.md)）：把 Arc 浏览器的侧边栏体验带到 Chrome 原生侧边面板（Side Panel）——固定页面（Pin）、文件夹、顶部图标区、竖排标签、原生分屏和 Peek 链接浮窗。
 
 最低 Chrome 116；分屏需要 Chrome 155+。所有数据只保存在本机。
 
 ## 安装
 
-见仓库根目录 [README](../README.md#getting-started)。侧边栏是 Arcify 插件的一部分，点击工具栏中的 Arcify 图标或按快捷键（Mac `⌘B`，其他平台 `Alt+B`）打开。
+见仓库根目录 [README](../README.md#getting-started)。侧边栏是 Juyoo 插件的一部分，点击工具栏中的 Juyoo 图标或按快捷键（Mac `⌘B`，其他平台 `Alt+B`）打开。
 
 ## 功能
 

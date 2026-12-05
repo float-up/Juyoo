@@ -2,6 +2,7 @@ import { createFaviconCache, faviconApiUrl } from '../shared/favicon-cache.js';
 // SVG sprite shared by sidepanel.html and the rows rendered here.
 const ICON_SPRITE = '../../assets/icons.svg';
 // Startup: one window lookup and one storage read instead of several sequential round trips.
+// Keep the legacy floatuFont14Updated flag so renaming does not reset custom font sizes.
 const [{ id: windowId }, startup, { panelSessionId }] = await Promise.all([
   chrome.windows.getCurrent(),
   chrome.storage.local.get(['peekSize', 'fontSize', 'floatuFont14Updated', 'appearance']),

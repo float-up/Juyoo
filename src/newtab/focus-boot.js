@@ -8,7 +8,7 @@
 // the address bar stays tidy. Doing this before the first paint keeps the window in
 // which typing still lands in the address bar as short as possible.
 (() => {
-  const MARKER = 'arcify-focus';
+  const MARKER = 'juyoo-focus';
   const url = new URL(location.href);
   if (!url.searchParams.has(MARKER)) {
     url.searchParams.set(MARKER, '1');

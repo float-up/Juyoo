@@ -1,11 +1,11 @@
-// Builds dist/arcify-<version>.zip for the Chrome Web Store: only what the extension loads.
+// Builds dist/juyoo-<version>.zip for the Chrome Web Store: only what the extension loads.
 import { readFileSync, mkdirSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const { version } = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url)));
-const out = `dist/arcify-${version}.zip`;
+const out = `dist/juyoo-${version}.zip`;
 mkdirSync(new URL('../dist', import.meta.url), { recursive: true });
 rmSync(new URL(`../${out}`, import.meta.url), { force: true });
 const result = spawnSync('zip', ['-r', '-X', out, 'manifest.json', 'src', 'assets', '-x', '*.DS_Store'], { cwd: root, stdio: 'inherit' });

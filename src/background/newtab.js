@@ -1,4 +1,4 @@
-// Service-worker side of the Arcify new tab page (Spotlight).
+// Service-worker side of the Juyoo new tab page (Spotlight).
 // The page sends `newtab:*` messages; the worker owns the frequency table, so a page that
 // navigates away right after opening a result cannot lose the update.
 import { recordVisit, isOpenable } from '../newtab/search.js';

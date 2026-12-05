@@ -1,4 +1,4 @@
-/* ============ Arcify design tokens (shared by the sidebar and the new tab page) ============
+/* ============ Juyoo design tokens (shared by the sidebar and the new tab page) ============
    appearance.js sets --bg / --accent / --on-accent and data-tone on <html>.
    Everything else is derived, so any background color yields a coherent palette. */
 :root {
