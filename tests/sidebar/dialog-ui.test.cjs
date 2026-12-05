@@ -7,7 +7,7 @@ test('all naming flows use the themed dialog instead of native prompts', () => {
   const css = fs.readFileSync(require.resolve('../../src/sidebar/sidepanel.css'), 'utf8');
   const script = fs.readFileSync(require.resolve('../../src/sidebar/sidepanel.js'), 'utf8');
 
-  assert.match(html, /<dialog id="text-dialog" class="app-dialog">/);
+  assert.match(html, /<dialog id="text-dialog" class="app-dialog"[^>]*>/);
   assert.match(html, /id="text-dialog-input"/);
   assert.match(css, /\.app-dialog::backdrop/);
   assert.match(css, /@keyframes dialog-in/);

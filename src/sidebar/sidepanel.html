@@ -13,8 +13,8 @@
     <div class="section-heading">
       <h2><svg class="ui-icon heading-icon" aria-hidden="true"><use href="../../assets/icons.svg#pin"/></svg>Pin <span id="pin-count" class="count"></span></h2>
       <div class="section-actions">
-        <button id="open-settings" class="icon-button" title="设置" aria-label="设置">⚙</button>
-        <button id="new-folder" class="icon-button" title="新建文件夹" aria-label="新建文件夹">＋</button>
+        <button id="open-settings" class="icon-button" title="设置" aria-label="设置"><svg class="ui-icon" aria-hidden="true"><use href="../../assets/icons.svg#settings"/></svg></button>
+        <button id="new-folder" class="icon-button" title="新建文件夹" aria-label="新建文件夹"><svg class="ui-icon" aria-hidden="true"><use href="../../assets/icons.svg#folder-plus"/></svg></button>
       </div>
     </div>
     <div id="pins" class="list"></div>
@@ -31,7 +31,7 @@
 
 <div id="settings" hidden>
   <header class="settings-header">
-    <button id="close-settings" class="back">‹ 返回</button>
+    <button id="close-settings" class="back"><svg class="ui-icon" aria-hidden="true"><use href="../../assets/icons.svg#back"/></svg>返回</button>
     <h2>设置</h2>
   </header>
   <div class="settings-body">
@@ -136,7 +136,7 @@
   </div>
 </div>
 
-<dialog id="text-dialog" class="app-dialog"><form id="text-dialog-form">
+<dialog id="text-dialog" class="app-dialog" aria-labelledby="text-dialog-title" aria-describedby="text-dialog-description"><form id="text-dialog-form">
   <div class="dialog-heading"><div class="dialog-mark"><svg class="ui-icon" aria-hidden="true"><use href="../../assets/icons.svg#edit"/></svg></div><div><h2 id="text-dialog-title"></h2><p id="text-dialog-description"></p></div></div>
   <label id="text-dialog-label" for="text-dialog-input"></label>
   <input id="text-dialog-input" type="text" maxlength="120" autocomplete="off">

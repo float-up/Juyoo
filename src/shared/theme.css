@@ -11,8 +11,8 @@
   --accent: #3f7d5f;
   --on-accent: #fff;
   --surface: color-mix(in srgb, var(--bg) 30%, #fff);
-  --muted: color-mix(in srgb, var(--text) 60%, var(--bg));
-  --subtle: color-mix(in srgb, var(--text) 42%, var(--bg));
+  --muted: color-mix(in srgb, var(--text) 72%, var(--bg));
+  --subtle: color-mix(in srgb, var(--text) 68%, var(--bg));
   --hover: color-mix(in srgb, var(--text) 6%, var(--bg));
   --pressed: color-mix(in srgb, var(--text) 10%, var(--bg));
   --line: color-mix(in srgb, var(--text) 10%, var(--bg));
@@ -28,10 +28,11 @@
   --danger: #c8434f;
   --shadow-sm: 0 1px 2px rgb(20 24 32 / .06), 0 0 0 .5px rgb(20 24 32 / .04);
   --shadow-md: 0 4px 14px -4px rgb(20 24 32 / .16), 0 1px 3px rgb(20 24 32 / .06);
-  --shadow-lg: 0 24px 60px -12px rgb(10 14 20 / .35);
-  --radius-sm: 7px;
-  --radius: 9px;
-  --radius-lg: 13px;
+  --shadow-lg: 0 24px 64px -20px rgb(20 35 28 / .22), 0 6px 20px -8px rgb(20 35 28 / .1);
+  --highlight: rgb(255 255 255 / .8);
+  --radius-sm: 8px;
+  --radius: 10px;
+  --radius-lg: 14px;
   --ease: cubic-bezier(.2, .7, .3, 1);
   background: var(--bg);
   color: var(--text);
@@ -43,8 +44,8 @@
   --accent: #8fd1ae;
   --on-accent: #14181d;
   --surface: color-mix(in srgb, var(--bg) 90%, #fff);
-  --muted: color-mix(in srgb, var(--text) 62%, var(--bg));
-  --subtle: color-mix(in srgb, var(--text) 45%, var(--bg));
+  --muted: color-mix(in srgb, var(--text) 72%, var(--bg));
+  --subtle: color-mix(in srgb, var(--text) 68%, var(--bg));
   --hover: color-mix(in srgb, var(--text) 8%, var(--bg));
   --pressed: color-mix(in srgb, var(--text) 13%, var(--bg));
   --line: color-mix(in srgb, var(--text) 11%, var(--bg));
@@ -59,5 +60,16 @@
   --danger: #f07882;
   --shadow-sm: 0 1px 2px rgb(0 0 0 / .3), 0 0 0 .5px rgb(255 255 255 / .04);
   --shadow-md: 0 6px 18px -6px rgb(0 0 0 / .55), 0 1px 3px rgb(0 0 0 / .3);
-  --shadow-lg: 0 24px 60px -12px rgb(0 0 0 / .7);
+  --shadow-lg: 0 24px 64px -16px rgb(0 0 0 / .55), 0 6px 20px -8px rgb(0 0 0 / .3);
+  --highlight: rgb(255 255 255 / .06);
+}
+
+/* Preserve hierarchy when the user requests stronger separation. */
+@media (prefers-contrast: more) {
+  :root, :root[data-tone="dark"] {
+    --muted: var(--text);
+    --subtle: var(--text);
+    --line: color-mix(in srgb, var(--text) 45%, var(--bg));
+    --line-strong: color-mix(in srgb, var(--text) 60%, var(--bg));
+  }
 }

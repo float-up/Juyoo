@@ -5,7 +5,7 @@ html, body { height: 100%; }
 body {
   margin: 0;
   background:
-    radial-gradient(1200px 520px at 50% -12%, color-mix(in srgb, var(--accent) 13%, transparent), transparent 70%),
+    radial-gradient(ellipse 85% 70% at 50% 0%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 80%),
     var(--bg);
   overflow: hidden;
 }
@@ -15,23 +15,25 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: 5px; background: var(--surface); color: var(--muted); font: 600 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace; }
 
 /* ---------- Spotlight ---------- */
-.spotlight { height: 100%; display: flex; flex-direction: column; align-items: center; padding: 22vh 20px 0; }
+.spotlight { height: 100%; display: flex; flex-direction: column; align-items: center; padding: clamp(28px, 18vh, 180px) 24px 32px; }
 .search-card {
-  width: min(660px, 100%);
+  width: min(680px, 100%);
+  flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column;
   border: 1px solid var(--line);
-  border-radius: 18px;
+  border-radius: 20px;
   background: var(--surface);
-  box-shadow: var(--shadow-lg), 0 0 0 1px color-mix(in srgb, var(--accent) 4%, transparent);
+  box-shadow: var(--shadow-lg), inset 0 1px var(--highlight);
+  transition: border-color .18s var(--ease), box-shadow .18s var(--ease);
   overflow: hidden;
   animation: card-in .22s var(--ease);
 }
 @keyframes card-in { from { opacity: 0; transform: translateY(6px) scale(.985); } }
-.search-row { display: flex; align-items: center; gap: 10px; height: 60px; padding: 0 18px; }
+.search-row { display: flex; align-items: center; gap: 14px; min-height: 72px; flex: none; padding: 0 22px; }
 .search-icon { width: 21px; height: 21px; color: var(--subtle); }
 #query {
-  flex: 1; min-width: 0; height: 100%;
+  flex: 1; min-width: 0; height: 72px;
   border: 0; outline: none; background: transparent; color: var(--text);
-  font-family: inherit; font-size: 19px; font-weight: 450; line-height: 1.2; letter-spacing: -.01em;
+  font-family: inherit; font-size: 20px; font-weight: 450; line-height: 1.2; letter-spacing: -.01em;
   caret-color: var(--accent);
 }
 #query::placeholder { color: var(--subtle); }
@@ -46,10 +48,10 @@ kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; 
 @keyframes chip-in { from { opacity: 0; transform: scale(.9); } }
 
 /* ---------- Results ---------- */
-.results { list-style: none; margin: 0; padding: 6px; border-top: 1px solid var(--line); max-height: min(60vh, 470px); overflow-y: auto; scrollbar-width: thin; }
-.row { display: flex; align-items: center; gap: 12px; min-height: 50px; padding: 6px 12px; border-radius: 11px; cursor: pointer; }
+.results { list-style: none; margin: 0; padding: 8px; min-height: 0; border-top: 1px solid var(--line); max-height: min(60vh, 470px); overflow-y: auto; scrollbar-width: thin; }
+.row { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 12px; border-radius: 11px; cursor: pointer; }
 .row[aria-selected="true"] { background: var(--accent-soft); }
-.lead { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 8px; background: var(--hover); color: var(--muted); }
+.lead { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 10px; background: var(--hover); color: var(--muted); }
 .lead .favicon { width: 18px; height: 18px; border-radius: 3px; }
 .lead .ui-icon { width: 17px; height: 17px; }
 .slash { font: 700 16px/1 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--accent-fg); }
@@ -69,7 +71,7 @@ kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; 
 
 
 /* ---------- Corner button, toast ---------- */
-.corner-button { position: fixed; right: 18px; bottom: 18px; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; color: var(--subtle); transition: background-color .12s, color .12s; }
+.corner-button { position: fixed; right: 18px; bottom: 18px; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); box-shadow: var(--shadow-sm); color: var(--muted); transition: background-color .12s, color .12s; }
 .corner-button:hover { background: var(--hover); color: var(--text); }
 .toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); overflow: hidden; padding: 9px 14px; border-radius: 10px; background: var(--text); color: var(--bg); font-size: 13px; box-shadow: var(--shadow-md); animation: card-in .18s var(--ease); }
 /* "Press Esc again" hint: the bar runs out when the second press stops counting. */
@@ -81,7 +83,7 @@ kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; 
 .settings-dialog { width: min(520px, calc(100% - 32px)); max-height: calc(100% - 48px); padding: 0; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg); }
 .settings-dialog[open] { animation: card-in .18s var(--ease); }
 .settings-dialog::backdrop { background: rgb(12 16 22 / .38); backdrop-filter: blur(3px); }
-.settings-inner { display: flex; flex-direction: column; gap: 14px; padding: 20px 22px 18px; }
+.settings-inner { display: flex; flex-direction: column; gap: 20px; padding: 24px; }
 .settings-head { display: flex; align-items: center; justify-content: space-between; }
 .settings-head h2 { margin: 0; font-size: 17px; font-weight: 650; }
 .settings-hint { margin: -4px 0 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
@@ -182,4 +184,42 @@ html[data-wallpaper] .corner-button { color: var(--muted); background: color-mix
 @media (prefers-reduced-motion: reduce) {
   .search-card.opening::before { background-size: 100% 100%; }
   .spinner { border-color: var(--accent); }
+}
+
+/* A quiet identity above the command surface. */
+.spotlight-brand { display: flex; align-items: center; gap: 10px; width: min(680px, 100%); flex: none; margin-bottom: 16px; padding: 0 6px; color: var(--text); font-size: 14px; font-weight: 650; letter-spacing: -.02em; }
+.spotlight-brand img { flex: none; }
+.brand-divider { width: 1px; height: 14px; margin: 0 2px; background: var(--line-strong); }
+.brand-caption { color: var(--muted); font-size: 12px; font-weight: 450; letter-spacing: .02em; }
+.search-card:focus-within { border-color: color-mix(in srgb, var(--accent) 48%, var(--line)); box-shadow: var(--shadow-lg), 0 0 0 3px color-mix(in srgb, var(--accent) 9%, transparent), inset 0 1px var(--highlight); }
+.search-card:focus-within .search-icon { color: var(--accent-fg); }
+.results .row { transition: background-color .12s var(--ease); }
+.results .row:hover:not([aria-selected="true"]) { background: var(--hover); }
+.results .row[aria-selected="true"] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 16%, transparent); }
+html[data-wallpaper] .spotlight-brand { width: auto; align-self: center; padding: 7px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+@media (max-width: 560px) {
+  .spotlight { padding: 12vh 16px 24px; }
+  .search-row { padding: 0 16px; gap: 10px; }
+  #query { font-size: 17px; }
+  .results .row { gap: 9px; padding: 8px; }
+  .tail { gap: 4px; }
+  .badge { max-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .settings-inner { padding: 18px; }
+  .wallpaper-picker { grid-template-columns: 1fr; }
+  .wallpaper-preview { max-height: 140px; width: 100%; }
+  .key-list { grid-template-columns: 1fr; gap: 6px; }
+  .key-list dd { margin-bottom: 10px; }
+  .shortcut-editor { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-height: 540px) {
+  .spotlight { padding-top: 20px; padding-bottom: 16px; }
+  .spotlight-brand { margin-bottom: 10px; }
+  .results { max-height: none; }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  html[data-wallpaper] .search-card, html[data-wallpaper] .corner-button { background: var(--surface); backdrop-filter: none; }
+  .settings-dialog::backdrop { backdrop-filter: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .results .row, .search-card { transition: none; }
 }
