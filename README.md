@@ -32,6 +32,8 @@ Arc reimagined the browser around a sidebar and a command bar. Juyoo brings both
 Juyoo takes over ⌘T / Ctrl+T. The new tab is a single centered search box:
 
 - Searches **frequently used sites → history → bookmarks**, in that priority, ranked by match quality and usage. Frequent sites use an ageing LFU (each open counts, scores halve every 14 days).
+- **Local commands**: add a custom script/binary in shortcut settings; run it with `/keyword` + Enter and view its output. Uses the same native connector as Lark search.
+- **Lark document search**: add the Lark template in shortcut settings, then type `/lark` + Space and press Enter to search Feishu/Lark documents through your local Lark CLI. Requires a one-time [native connector setup](docs/local-commands.md).
 - **Shortcut words**: type `/git` + Space and the rest of the query only searches github.com — frequent sites, history and bookmarks — with optional in-site search. Add your own in settings.
 - The caret is **in the search box as soon as the tab opens**, not in the address bar.
 - Keyboard first: ↑↓ to select, ↵ to open, ⌘↵ to open in a background tab, ⇧↵ to search with your default engine right away, Esc to clear — and Esc twice to close the tab. IME-safe.
@@ -64,6 +66,7 @@ Requires Chrome 116 or later; split view requires Chrome 155+.
 | `history`, `bookmarks`, `topSites` | New tab search results |
 | `favicon` | Site icons from Chrome's local favicon store (no network) |
 | `search` | Searching with your default search engine |
+| `nativeMessaging` | Connecting to the local command host for Lark search and explicitly configured scripts |
 | `webNavigation`, `scripting`, `clipboardWrite` | Peek link windows and their address bar |
 | `http://*/*`, `https://*/*` (optional) | Requested only when you turn on Peek |
 
@@ -113,7 +116,7 @@ Features talk to the service worker with namespaced messages (`newtab:open`, …
 
 ## Privacy
 
-Juyoo stores everything locally in your browser. It sends no data anywhere, collects no analytics and has no servers. Optional site access (used by Peek) is requested only when you turn that feature on.
+Juyoo stores Pins and preferences locally in your browser and collects no analytics. When you use `/lark`, search keywords are sent to Feishu/Lark through your locally authenticated Lark CLI; result caches stay in memory and expire. Custom local commands run only on explicit submission; their network and file access depends on the program you configure. Juyoo operates no server. Optional site access (used by Peek) is requested only when you turn that feature on.
 
 ## Disclaimer
 
@@ -129,6 +132,8 @@ Juyoo 的中文名是「桔柚」，界面默认使用英文名。
 
 - **侧边栏**：在 Chrome 原生侧边面板中实现 Arc 风格侧边栏——Pin、文件夹、顶部图标区、竖排标签、原生分屏和 Peek 链接浮窗。详见 [docs/sidebar.md](docs/sidebar.md)。
 - **Spotlight 新标签页**：接管 ⌘T，页面中央只有一个输入框，按「常用网址 → 历史记录 → 书签」的优先级搜索并排序；常用网址使用带衰减的 LFU；支持 `/git` 这类快捷词把搜索限定在指定网站，快捷词可自行配置；打开新标签页时焦点直接在输入框中。详见 [docs/newtab.md](docs/newtab.md)。
+
+飞书搜索默认不启用；在设置中主动添加飞书模板，通过桥接检测后保存。输入 `/lark` 后按空格、填写关键词并按 Enter 搜索。安装、授权错误指引、资源限制与扩展其他 CLI 的方式见 [本地指令文档](docs/local-commands.md)。
 
 ### 安装
 

@@ -23,7 +23,22 @@
         placeholder="搜索或输入网址，输入 / 使用快捷词"
         role="combobox" aria-expanded="false" aria-controls="results" aria-autocomplete="list" aria-label="搜索或输入网址">
     </div>
-    <ul id="results" class="results" role="listbox" aria-label="搜索结果" hidden></ul>
+    <div id="lark-status" class="lark-status" hidden>
+      <p id="lark-message" role="status" aria-live="polite"></p>
+      <p id="lark-hint" class="settings-hint" hidden></p>
+      <div id="lark-help" class="lark-help" hidden>
+        <code id="lark-command"></code>
+        <button id="lark-copy" type="button" class="soft-button">复制命令</button>
+      </div>
+      <button id="lark-retry" type="button" class="text-button" hidden>重试搜索</button>
+    </div>
+    <section id="program-status" class="program-status" aria-label="程序执行结果" hidden>
+      <div class="program-heading"><p id="program-message" role="status" aria-live="polite"></p><button id="program-run" type="button" class="soft-button">运行</button><button id="program-cancel" type="button" class="text-button" hidden>取消执行</button></div>
+      <p id="program-hint" class="settings-hint"></p>
+      <pre id="program-output" tabindex="0" aria-label="标准输出" hidden></pre>
+      <pre id="program-error-output" tabindex="0" aria-label="错误输出" hidden></pre>
+    </section>
+    <ul id="results" class="results" role="listbox" tabindex="-1" aria-label="搜索结果" hidden></ul>
   </div>
 </main>
 
@@ -58,15 +73,34 @@
     </section>
 
     <section class="settings-section" aria-labelledby="shortcuts-title">
-    <h3 id="shortcuts-title">快捷词</h3>
-    <p class="settings-hint">输入 <kbd>/</kbd> 加快捷词再按空格（或 Tab），之后的关键词只在对应网站的常用网址、历史记录和书签中搜索。</p>
+    <h3 id="shortcuts-title">快捷指令</h3>
+    <p class="settings-hint">输入 <kbd>/</kbd> 加快捷词再按空格（或 Tab），按指令设置搜索网站，或调用本地程序获取结果。</p>
     <ul id="shortcut-list" class="shortcut-list"></ul>
     <fieldset id="shortcut-editor" class="shortcut-editor">
-      <legend id="editor-title">新增快捷词</legend>
+      <legend id="editor-title">新增快捷指令</legend>
       <label>快捷词<span class="prefix-input"><span>/</span><input id="shortcut-key" maxlength="16" placeholder="git" autocomplete="off"></span></label>
       <label>名称<input id="shortcut-name" maxlength="40" placeholder="GitHub" autocomplete="off"></label>
-      <label class="wide">网站域名<input id="shortcut-domains" placeholder="github.com, gist.github.com" autocomplete="off"><small>多个域名用逗号分隔，包含子域名</small></label>
-      <label class="wide">站内搜索地址（可选）<input id="shortcut-search" placeholder="https://github.com/search?q=%s" autocomplete="off"><small>用 %s 表示关键词；没有匹配结果时回车会用它搜索</small></label>
+      <label class="wide">执行方式<select id="shortcut-mode"><option value="website">网站搜索</option><option value="native">本地脚本 / 二进制</option></select></label>
+      <label id="native-command-field" class="wide" hidden>指令模板<select id="shortcut-command"></select><small>飞书搜索与自定义程序都在按 Enter 确认后执行。</small></label>
+      <div id="custom-program-fields" class="wide custom-program-fields" hidden>
+        <label>程序 / 解释器路径<input id="shortcut-executable" placeholder="/bin/zsh 或 /绝对路径/可执行文件" maxlength="1024" autocomplete="off"><small>支持 ~/ 路径。Shell 脚本可选 /bin/zsh，脚本路径填写在第一个参数中。</small></label>
+        <label>参数（每行一个）<textarea id="shortcut-args" rows="3" placeholder="/Users/you/scripts/tool.sh&#10;{query}" spellcheck="false"></textarea><small>{query} 替换为输入的文字，并作为一个完整参数传入；不需要给参数加引号。</small></label>
+        <label>工作目录（可选）<input id="shortcut-cwd" placeholder="默认用户主目录" maxlength="1024" autocomplete="off"></label>
+        <label>最长执行时间（秒）<input id="shortcut-timeout" type="number" min="5" max="120" step="1" value="30"></label>
+      </div>
+      <details id="native-setup" class="wide native-setup" hidden>
+        <summary>首次连接与使用帮助</summary>
+
+      <p class="settings-hint">首次使用：在 Juyoo 项目目录的终端运行安装命令，完成后重新加载扩展。</p>
+      <div class="lark-help"><code id="lark-install-command"></code><button id="lark-copy-install" type="button" class="soft-button">复制安装命令</button></div>
+      <div id="lark-template-help">
+      <p class="settings-hint">如需登录或补充授权，在终端运行下方命令；完成后回到搜索框重试。</p>
+      <div class="lark-help"><code id="lark-login-command"></code><button id="lark-copy-login" type="button" class="soft-button">复制授权命令</button></div>
+      </div>
+      </details>
+
+      <label id="website-domains-field" class="wide">网站域名<input id="shortcut-domains" placeholder="github.com, gist.github.com" autocomplete="off"><small>多个域名用逗号分隔，包含子域名</small></label>
+      <label id="website-search-field" class="wide">站内搜索地址（可选）<input id="shortcut-search" placeholder="https://github.com/search?q=%s" autocomplete="off"><small>用 %s 表示关键词；没有匹配结果时回车会用它搜索</small></label>
       <p id="shortcut-error" class="form-error" role="alert" hidden></p>
       <div class="editor-actions">
         <button type="button" id="cancel-edit" class="soft-button" hidden>取消编辑</button>
@@ -85,19 +119,29 @@
         <dt><kbd class="mod">⌘</kbd><kbd>⇧</kbd><kbd>↵</kbd></dt><dd>在后台新标签页用搜索引擎搜索</dd>
         <dt><kbd>/</kbd> 快捷词 <kbd>空格</kbd> 或 <kbd>Tab</kbd></dt><dd>进入快捷词范围，例如 <code>/git react</code></dd>
         <dt><kbd>⌫</kbd></dt><dd>输入框为空时退出快捷词</dd>
-        <dt><kbd>Esc</kbd></dt><dd>清除输入或退出快捷词；1.5 秒内连按两次关闭标签页</dd>
+        <dt><kbd>Esc</kbd></dt><dd>飞书搜索有结果时切换到结果列表；其他情况清除输入或退出快捷词。1.5 秒内连按两次关闭标签页</dd>
+        <dt>飞书结果列表</dt><dd><kbd>↑</kbd><kbd>↓</kbd> 或 <kbd>K</kbd><kbd>J</kbd> 上下选择，<kbd>↵</kbd> 打开，<kbd>Tab</kbd> 返回搜索框</dd>
       </dl>
     </section>
 
     <section class="settings-section" aria-labelledby="behavior-title">
       <h3 id="behavior-title">其他</h3>
-      <label class="check-row"><input id="escape-close" type="checkbox"> 连按两次 Esc 关闭标签页<small>第一次清除输入，1.5 秒内再按一次关闭</small></label>
+      <label class="check-row"><input id="escape-close" type="checkbox"> 连按两次 Esc 关闭标签页<small>第一次切换焦点或清除输入，1.5 秒内再按一次关闭</small></label>
     </section>
     <footer class="settings-foot">
-      <button type="button" id="reset-shortcuts" class="text-button">恢复默认快捷词</button>
+      <button type="button" id="reset-shortcuts" class="text-button">恢复默认指令</button>
       <button type="button" id="clear-frequent" class="text-button danger">清除常用网址记录</button>
     </footer>
   </form>
+</dialog>
+<dialog id="bridge-dialog" class="settings-dialog" aria-labelledby="bridge-dialog-title" aria-describedby="bridge-dialog-message">
+  <div class="settings-inner">
+    <h2 id="bridge-dialog-title">需要安装本地桥接程序</h2>
+    <p id="bridge-dialog-message" class="settings-hint"></p>
+    <p class="settings-hint">在 Juyoo 项目目录的终端运行下方命令。安装完成后点击重新检测；此检测不会执行你的脚本。</p>
+    <div class="lark-help"><code id="bridge-install-command"></code><button id="bridge-copy" class="soft-button" type="button">复制安装命令</button></div>
+    <div class="editor-actions"><button id="bridge-close" class="soft-button" type="button">暂不安装</button><button id="bridge-recheck" class="primary-button" type="button">已安装，重新检测</button></div>
+  </div>
 </dialog>
 <div id="toast" class="toast" role="status" hidden></div>
 <script type="module" src="newtab.js"></script>

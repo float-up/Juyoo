@@ -6,13 +6,14 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const files = [];
-(function walk(dir) {
+function walk(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name);
     if (entry.isDirectory()) walk(path);
     else if (/\.(m?js)$/.test(entry.name)) files.push(path);
   }
-})(join(root, 'src'));
+}
+for (const directory of ['src', 'native', 'scripts']) walk(join(root, directory));
 
 let failed = 0;
 for (const file of files.sort()) {

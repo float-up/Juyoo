@@ -144,3 +144,19 @@ test('Shift+Enter search text: the raw input, limited to the scope domain, nothi
   const row = buildRows({ query: 'x y', results: [] }).rows.find(item => item.type === 'search');
   assert.equal(row.text, engineQuery('x y'), 'the search row and Shift+Enter send the same text');
 });
+
+test('unified shortcut validation supports Lark aliases and custom programs without website domains', async () => {
+  const { validateShortcut, normalizeShortcuts, parseShortcutInput } = await load();
+  const alias = validateShortcut({ key: 'fs', name: '飞书', mode: 'native', command: 'lark.search' }).shortcut;
+  assert.equal(alias.provider, 'lark'); assert.deepEqual(alias.domains, []);
+  const program = validateShortcut({ key: 'run', mode: 'native', command: 'local.run', executable: '~/tools/run.sh', args: '--query\n{query}', timeout: '30' }).shortcut;
+  assert.deepEqual(program.program.args, ['--query', '{query}']);
+  assert.equal(parseShortcutInput('/run hello', [program]).activate.provider, 'local');
+  assert.match(validateShortcut({ key: 'run', mode: 'native', command: 'local.run', executable: 'echo' }).error, /绝对路径/);
+  assert.ok(validateShortcut({ key: 'fs', mode: 'native', command: 'unknown' }).error);
+  assert.ok(validateShortcut({ ...program, program: { ...program.program, timeout: 1000 } }).error);
+  assert.equal(normalizeShortcuts([alias, program]).length, 2);
+  assert.deepEqual(normalizeShortcuts([]), []);
+  assert.equal(normalizeShortcuts(undefined).some(item => item.mode === 'native'), false, 'native functionality is opt-in');
+  assert.equal(parseShortcutInput('/lark', [] ).suggestions.length, 0, 'no hidden forced builtin');
+});
