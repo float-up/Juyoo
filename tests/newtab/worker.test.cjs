@@ -7,7 +7,11 @@ async function setup() {
   const local = {};
   globalThis.chrome = {
     runtime: { getURL: path => `chrome-extension://abc/${path}`, onMessage: { addListener: fn => listeners.push(fn) } },
-    storage: { local: { get: async key => ({ [key]: local[key] }), set: async value => Object.assign(local, structuredClone(value)) } },
+    storage: { local: {
+      get: async key => Array.isArray(key) ? Object.fromEntries(key.map(k => [k, local[k]])) : { [key]: local[key] },
+      set: async value => Object.assign(local, structuredClone(value)),
+    } },
+    history: { deleteUrl: async options => calls.push(['deleteHistory', options]) },
     tabs: { create: async options => calls.push(['create', options]), update: async (id, options) => calls.push(['update', id, options]) },
     search: { query: async options => calls.push(['search', options]) },
   };
@@ -56,4 +60,32 @@ test('navigation starts before the visit is counted, and ping only wakes the wor
   assert.deepEqual(await reply, { ok: true });
   assert.equal(app.local.newtabFrequent['github.com'].count, 1, 'the visit is still counted');
   assert.deepEqual(await app.send({ type: 'newtab:ping' }, page), { ok: true });
+});
+
+test('newtab:remove clears frequent count and dismisses topSites, and deletes history URLs', async () => {
+  const app = await setup();
+  await app.send({ type: 'newtab:open', url: 'https://wrong.example/a', title: 'Wrong', record: true }, page);
+  assert.equal(app.local.newtabFrequent['wrong.example/a'].count, 1);
+
+  assert.deepEqual(await app.send({ type: 'newtab:remove', source: 'frequent', url: 'https://wrong.example/a' }, page), { ok: true });
+  assert.equal(app.local.newtabFrequent['wrong.example/a'], undefined);
+  assert.deepEqual(app.local.newtabDismissedTopSites, ['wrong.example/a']);
+
+  // Re-opening restores frequency and un-dismisses topSites.
+  await app.send({ type: 'newtab:open', url: 'https://wrong.example/a', title: 'Wrong', record: true }, page);
+  assert.equal(app.local.newtabFrequent['wrong.example/a'].count, 1);
+  assert.deepEqual(app.local.newtabDismissedTopSites, []);
+
+  assert.deepEqual(await app.send({
+    type: 'newtab:remove', source: 'history', url: 'https://wrong.example/a',
+    urls: ['https://wrong.example/a', 'http://www.wrong.example/a/', 'https://wrong.example/a'],
+  }, page), { ok: true });
+  assert.deepEqual(app.calls.filter(([name]) => name === 'deleteHistory'), [
+    ['deleteHistory', { url: 'https://wrong.example/a' }],
+    ['deleteHistory', { url: 'http://www.wrong.example/a/' }],
+  ]);
+
+  assert.match((await app.send({ type: 'newtab:remove', source: 'bookmark', url: 'https://wrong.example/a' }, page)).error, /不支持/);
+  assert.match((await app.send({ type: 'newtab:remove', source: 'frequent', url: 'javascript:alert(1)' }, page)).error, /无法删除/);
+  assert.match((await app.send({ type: 'newtab:remove', source: 'frequent', url: 'https://wrong.example/a' }, { tab: page.tab, url: 'https://evil.example/' })).error, /不支持/);
 });

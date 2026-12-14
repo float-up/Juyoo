@@ -63,6 +63,10 @@ kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; 
 .tail { display: flex; align-items: center; gap: 8px; flex: none; }
 .badge { padding: 2px 7px; border-radius: 6px; background: var(--hover); color: var(--muted); font-size: 11.5px; font-weight: 600; }
 .badge.frequent { color: var(--accent-fg); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.row-remove { display: grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: 6px; color: var(--muted); opacity: 0; pointer-events: none; transition: opacity .12s var(--ease), background-color .12s, color .12s; }
+.row-remove .ui-icon { width: 14px; height: 14px; }
+.row[aria-selected="true"] .row-remove, .row:hover .row-remove, .row-remove:focus-visible { opacity: 1; pointer-events: auto; }
+.row-remove:hover { color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); }
 .enter { visibility: hidden; }
 .engine-key { color: var(--accent-fg); border-color: color-mix(in srgb, var(--accent) 35%, var(--line-strong)); }
 .row[aria-selected="true"] .engine-key { display: none; } /* plain ↵ does the same there */
@@ -182,7 +186,7 @@ html[data-wallpaper] .corner-button { color: var(--muted); background: color-mix
 .spinner { display: none; width: 16px; height: 16px; border: 2px solid color-mix(in srgb, var(--accent) 25%, transparent); border-top-color: var(--accent); border-radius: 50%; animation: spin .7s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .row.opening .spinner { display: block; }
-.row.opening .enter, .row.opening .engine-key { display: none; }
+.row.opening .enter, .row.opening .engine-key, .row.opening .row-remove { display: none; }
 /* Reduced motion: no movement, a full static bar still shows that something is happening. */
 @media (prefers-reduced-motion: reduce) {
   .search-card.opening::before { background-size: 100% 100%; }

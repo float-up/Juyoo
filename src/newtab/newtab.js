@@ -3,7 +3,7 @@ import { createCommandClient } from './command-client.js';
 import { larkError, LARK_LOGIN } from '../shared/lark.js';
 import {
   DEFAULT_SHORTCUTS, SOURCE_LABELS, buildRows, normalizeShortcuts, parseShortcutInput, rank, validateShortcut,
-  parseUrl, engineQuery,
+  parseUrl, engineQuery, urlKey, removeFrequent, dismissTopSite,
 } from './search.js';
 import { createRemoteQuery } from './remote-query.js';
 import { ESCAPE_WINDOW, createEscapeGuard } from './escape-guard.js';
@@ -51,6 +51,7 @@ document.querySelector('#spotlight').addEventListener('mousedown', event => {
 // ---------- State ----------
 let shortcuts = normalizeShortcuts(undefined);
 let frequent = {};
+let dismissedTopSites = [];
 let topSites = [];
 let scope = null;
 let rows = [];
@@ -69,12 +70,13 @@ const program = createCommandClient({ command: 'local.run', runtime: chrome.runt
 } });
 let previewing = false;
 
-const stored = await chrome.storage.local.get(['newtabShortcuts', 'newtabFrequent', 'appearance', 'newtabEscapeClose', Wallpaper.STORAGE_KEY]);
+const stored = await chrome.storage.local.get(['newtabShortcuts', 'newtabFrequent', 'newtabDismissedTopSites', 'appearance', 'newtabEscapeClose', Wallpaper.STORAGE_KEY]);
 window.SidebarAppearance?.apply(stored.appearance);
 let escapeClose = stored.newtabEscapeClose !== false;
 const escapeGuard = createEscapeGuard();
 shortcuts = normalizeShortcuts(stored.newtabShortcuts);
 frequent = stored.newtabFrequent || {};
+dismissedTopSites = Array.isArray(stored.newtabDismissedTopSites) ? stored.newtabDismissedTopSites : [];
 setTimeout(() => warm(Object.values(frequent)), 0);
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
@@ -83,6 +85,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (changes.newtabEscapeClose) { escapeClose = changes.newtabEscapeClose.newValue !== false; document.querySelector('#escape-close').checked = escapeClose; }
   if (changes[Wallpaper.STORAGE_KEY]) showWallpaper(Wallpaper.normalizeWallpaper(changes[Wallpaper.STORAGE_KEY].newValue));
   if (changes.newtabFrequent) { frequent = changes.newtabFrequent.newValue || {}; update({ background: true }); }
+  if (changes.newtabDismissedTopSites) { dismissedTopSites = Array.isArray(changes.newtabDismissedTopSites.newValue) ? changes.newtabDismissedTopSites.newValue : []; update({ background: true }); }
 });
 chrome.topSites?.get().then(sites => { topSites = sites || []; update({ background: true }); }).catch(() => {});
 
@@ -117,6 +120,11 @@ let bookmarkReload;
 for (const event of ['onCreated', 'onRemoved', 'onChanged', 'onMoved', 'onImportEnded']) {
   chrome.bookmarks?.[event]?.addListener(() => { clearTimeout(bookmarkReload); bookmarkReload = setTimeout(loadBookmarks, 300); });
 }
+chrome.history?.onVisitRemoved?.addListener(removed => {
+  if (removed?.allHistory) historyIndex.clear();
+  else for (const url of removed?.urls || []) historyIndex.delete(url);
+  update({ background: true });
+});
 const remote = createRemoteQuery({
   async run({ query, domains }) {
     const texts = domains ? domains.map(domain => `${query} ${domain}`.trim()) : [query];
@@ -165,7 +173,7 @@ function update({ background = false } = {}) {
   const query = text.trim();
   const searching = !!(query || scope);
   const results = rank({
-    query, scope, frequent, now: Date.now(), limit: MAX_RESULTS, exclude: [SELF],
+    query, scope, frequent, dismissedTopSites, now: Date.now(), limit: MAX_RESULTS, exclude: [SELF],
     topSites: searching ? topSites : topSites.slice(0, 8),
     history: searching ? historyIndex.values() : [],
     bookmarks: searching ? bookmarkIndex : [],
@@ -216,7 +224,10 @@ function displayUrl(url) {
     return parsed.host.replace(/^www\./, '') + rest + parsed.search;
   } catch { return url; }
 }
-function rowContent(row) {
+function canRemove(row) {
+  return row?.type === 'result' && (row.source === 'frequent' || row.source === 'history');
+}
+function rowContent(row, onRemove) {
   const lead = document.createElement('span'); lead.className = 'lead';
   const main = document.createElement('span'); main.className = 'main';
   const title = document.createElement('span'); title.className = 'title';
@@ -250,6 +261,18 @@ function rowContent(row) {
   }
   const tail = document.createElement('span'); tail.className = 'tail';
   if (badge) tail.append(Object.assign(document.createElement('span'), { className: `badge ${row.source || row.type}`, textContent: badge }));
+  if (canRemove(row)) {
+    const label = row.source === 'frequent' ? '清除常用频率' : '删除历史记录';
+    const remove = Object.assign(document.createElement('button'), {
+      type: 'button', className: 'row-remove', tabIndex: -1,
+      title: `${label}（${isMac ? '⇧Delete 或选中后 ⇧⌫' : 'Shift+Delete'}）`,
+    });
+    remove.setAttribute('aria-label', label);
+    remove.append(icon('close'));
+    remove.addEventListener('mousedown', event => { event.preventDefault(); event.stopPropagation(); });
+    remove.addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); onRemove(); });
+    tail.append(remove);
+  }
   // The search row also shows its own shortcut, since it is often far down the list.
   if (row.type === 'search') tail.append(Object.assign(document.createElement('kbd'), { className: 'engine-key', textContent: '⇧↵', title: 'Shift+Enter：随时用默认搜索引擎搜索' }));
   tail.append(Object.assign(document.createElement('kbd'), { className: 'enter', textContent: '↵' }));
@@ -265,7 +288,7 @@ function rowSignature(row) {
 function createRow(row) {
   const item = document.createElement('li');
   item.className = `row ${row.type}`; item.setAttribute('role', 'option');
-  item.append(...rowContent(row));
+  item.append(...rowContent(row, () => removeRow(Number(item.dataset.index))));
   item.addEventListener('mousemove', () => { const index = Number(item.dataset.index); if (selected !== index) { navigated = true; select(index); } });
   item.addEventListener('mousedown', event => event.preventDefault()); // keep focus in the input
   item.addEventListener('click', event => activate(Number(item.dataset.index), { newTab: event.metaKey || event.ctrlKey }));
@@ -448,6 +471,40 @@ async function activate(index, { newTab = false } = {}) {
     : { type: 'newtab:open', url: row.url, title: row.title || '', record: row.type === 'result' || row.record === true };
   navigate(message, index, newTab);
 }
+const removing = new Set();
+async function removeRow(index) {
+  const row = rows[index];
+  if (!canRemove(row) || opening) return;
+  const key = row.key || urlKey(row.url);
+  const token = `${row.source}:${key}`;
+  if (removing.has(token)) return;
+  removing.add(token);
+  const urls = row.source === 'history'
+    ? [...new Set([row.url, ...[...historyIndex.keys()].filter(url => urlKey(url) === key)])]
+    : undefined;
+  try {
+    await send({ type: 'newtab:remove', source: row.source, url: row.url, ...(urls ? { urls } : {}) });
+    if (row.source === 'frequent') {
+      frequent = removeFrequent(frequent, row.url);
+      dismissedTopSites = dismissTopSite(dismissedTopSites, row.url);
+      toast('已清除常用频率');
+    } else {
+      for (const url of urls) historyIndex.delete(url);
+      toast('已删除历史记录');
+    }
+    const keepIndex = index === selected && navigated ? index : -1;
+    const wasPreviewing = previewing;
+    update({ background: true });
+    if (keepIndex >= 0) {
+      if (rows.length) select(Math.min(keepIndex, rows.length - 1), { preview: wasPreviewing });
+      else { navigated = false; select(-1, { preview: false }); }
+    }
+  } catch (error) {
+    toast(error.message || '删除失败', { error: true });
+  } finally {
+    removing.delete(token);
+  }
+}
 // Wake the service worker while the user is still typing, so Enter does not wait for it.
 let lastPing = 0;
 function wakeWorker() {
@@ -497,6 +554,8 @@ input.addEventListener('keydown', event => {
       navigated = true; select(selected < 0 ? 0 : selected); list.focus({ preventScroll: true }); return;
     }
     if (input.value) { input.value = ''; update(); } else if (scope) setScope(null);
+  } else if ((event.key === 'Delete' || (event.key === 'Backspace' && (navigated || !input.value))) && event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey && selected >= 0 && canRemove(rows[selected])) {
+    event.preventDefault(); removeRow(selected);
   } else if (event.key === 'Backspace' && scope && input.selectionStart === 0 && input.selectionEnd === 0) {
     event.preventDefault(); setScope(null);
   }
