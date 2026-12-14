@@ -16,7 +16,7 @@ const FIRST = 'https://github.com/one?tab=code#readme';
 const SECOND = 'https://github.com/two';
 const entries = [FIRST, SECOND].map((url, index) => ({ url, title: `Git project ${index}`, score: 2 - index, t: Date.now() }));
 
-async function boot({ connect, storedShortcuts, shortcutsVersion, escapeClose = true, bridgeAvailable = true } = {}) {
+async function boot({ connect, storedShortcuts, shortcutsVersion, escapeClose = true, bridgeAvailable = true, historyItems = [], bookmarkItems = [] } = {}) {
   const { dependencyUnavailable } = await import('../../src/shared/commands.js');
   const { commandTemplates } = await import('../../src/shared/commands.js');
   const { createCommandClient } = await import('../../src/newtab/command-client.js');
@@ -24,7 +24,7 @@ async function boot({ connect, storedShortcuts, shortcutsVersion, escapeClose = 
   const search = await import('../../src/newtab/search.js');
   const { createRemoteQuery } = await import('../../src/newtab/remote-query.js');
   const { ESCAPE_WINDOW, createEscapeGuard } = await import('../../src/newtab/escape-guard.js');
-  const Wallpaper = await import('../../src/newtab/wallpaper.js');
+  const Wallpaper = { ...await import('../../src/newtab/wallpaper.js'), applyVariables() {}, writeCache() {} };
   const nodes = new Map();
   const windowEvents = new Map(), closedTabs = [];
   const get = selector => {
@@ -43,14 +43,17 @@ async function boot({ connect, storedShortcuts, shortcutsVersion, escapeClose = 
     createTextNode: text => Object.assign(new Node('#text'), { textContent: text }),
   });
   const messages = [], writes = [];
-  let onStorage;
+  let onStorage, onHistoryRemoved;
+  const timers = [];
   const context = vm.createContext({
     ...search, dependencyUnavailable, commandTemplates, createCommandClient, larkError, LARK_LOGIN, createRemoteQuery, ESCAPE_WINDOW, createEscapeGuard, Wallpaper,
     document, window: { close() { closedTabs.push('window'); } }, navigator: { platform: 'MacIntel' }, URL,
-    requestAnimationFrame() {}, addEventListener(type, fn) { const handlers = windowEvents.get(type) || []; handlers.push(fn); windowEvents.set(type, handlers); }, setTimeout() {}, clearTimeout() {},
+    requestAnimationFrame() {}, addEventListener(type, fn) { const handlers = windowEvents.get(type) || []; handlers.push(fn); windowEvents.set(type, handlers); }, setTimeout(fn) { timers.push(fn); }, clearTimeout() {},
     chrome: {
       tabs: { getCurrent: async () => ({ id: 42 }), remove: async id => { closedTabs.push(id); } },
-      runtime: { id: 'abcdefghijklmnopabcdefghijklmnop', connect, getURL: path => `chrome-extension://test/${path}`, sendMessage: async message => { messages.push(message); if (message.type === 'native:check') return { ok: bridgeAvailable, notify: !bridgeAvailable }; } },
+      history: historyItems.length ? { search: async () => historyItems, onVisitRemoved: { addListener: fn => { onHistoryRemoved = fn; } } } : undefined,
+      bookmarks: bookmarkItems.length ? { getTree: async () => [{ children: bookmarkItems }] } : undefined,
+      runtime: { id: 'abcdefghijklmnopabcdefghijklmnop', connect, getURL: path => `chrome-extension://test/${path}`, sendMessage: async message => { messages.push(message); if (message.type === 'native:check') return { ok: bridgeAvailable, notify: !bridgeAvailable }; return { ok: true }; } },
       storage: {
         local: { set: async value => { writes.push(value); }, get: async () => ({ newtabEscapeClose: escapeClose, newtabShortcuts: storedShortcuts ?? [...search.DEFAULT_SHORTCUTS, { key: 'lark', name: '飞书文档', mode: 'native', command: 'lark.search' }], newtabShortcutsVersion: shortcutsVersion, newtabFrequent: Object.fromEntries(entries.map(item => [item.url, item])) }) },
         onChanged: { addListener: listener => { onStorage = listener; } },
@@ -63,6 +66,8 @@ async function boot({ connect, storedShortcuts, shortcutsVersion, escapeClose = 
   const list = get('#results');
   return {
     input, list, node: get, writes, closedTabs, messages,
+    async flushStartup() { for (const fn of timers.splice(0)) fn(); await new Promise(resolve => setImmediate(resolve)); },
+    removeHistoryEvent(payload) { onHistoryRemoved?.(payload); },
     focused: () => document.activeElement,
     windowEvent(type, value = {}) { for (const fn of windowEvents.get(type) || []) fn(value); },
     listKey(key, init) { return list.dispatch('keydown', { key, ...init }); },
@@ -70,7 +75,7 @@ async function boot({ connect, storedShortcuts, shortcutsVersion, escapeClose = 
     key(key, init) { return input.dispatch('keydown', { key, ...init }); },
     selected() { return list.children.findIndex(item => item.getAttribute('aria-selected') === 'true'); },
     refresh(items = entries) { onStorage({ newtabFrequent: { newValue: Object.fromEntries(items.map(item => [item.url, item])) } }, 'local'); },
-    actions() { return messages.filter(message => message.type !== 'newtab:ping' && message.type !== 'native:check'); },
+    actions() { return JSON.parse(JSON.stringify(messages.filter(message => message.type !== 'newtab:ping' && message.type !== 'native:check'))); },
   };
 }
 
@@ -360,4 +365,78 @@ test('configured native shortcuts are checked at page startup before any command
   assert.equal(app.messages.filter(m => m.type === 'native:check').length, 1);
   assert.equal(app.node('#bridge-dialog').open, true);
   assert.equal(app.actions().length, 0);
+});
+
+function findRemoveButton(row) {
+  const stack = [...row.children];
+  while (stack.length) {
+    const node = stack.shift();
+    if (node.className === 'row-remove') return node;
+    if (node.children?.length) stack.push(...node.children);
+  }
+  return null;
+}
+
+test('clicking the remove button clears frequent weight first, then deletes history records without opening', async () => {
+  const app = await boot({
+    historyItems: [
+      { url: FIRST, title: 'Git project 0', visitCount: 5, lastVisitTime: Date.now() },
+      { url: 'http://www.github.com/one?tab=code', title: 'Git project 0 dup', visitCount: 1, lastVisitTime: Date.now() - 1000 },
+    ],
+    bookmarkItems: [{ url: 'https://git-scm.com/docs', title: 'Git docs', dateAdded: Date.now() }],
+  });
+  await app.flushStartup();
+  app.type('git');
+
+  // Row 0 is FIRST (frequent), Row 1 is SECOND (frequent), Row 2 is bookmark, Row 3 is search action.
+  const firstBtn = findRemoveButton(app.list.children[0]);
+  assert.ok(firstBtn, 'frequent row has a remove button');
+  assert.equal(findRemoveButton(app.list.children[2]), null, 'bookmark row has no remove button');
+  assert.equal(findRemoveButton(app.list.children[3]), null, 'search row has no remove button');
+
+  firstBtn.dispatch('click');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(app.actions(), [{ type: 'newtab:remove', source: 'frequent', url: FIRST }]);
+  assert.equal(app.input.value, 'git', 'query stays intact after clicking remove');
+
+  // FIRST lost its frequent weight and dropped below SECOND into history.
+  assert.equal(app.list.children.length, 4);
+  const demotedBtn = findRemoveButton(app.list.children[1]);
+  assert.ok(demotedBtn, 'demoted history row has a remove button');
+  assert.equal(demotedBtn.getAttribute('aria-label'), '删除历史记录');
+
+  demotedBtn.dispatch('click');
+  await new Promise(resolve => setImmediate(resolve));
+  const last = app.actions().at(-1);
+  assert.equal(last.type, 'newtab:remove');
+  assert.equal(last.source, 'history');
+  assert.equal(last.url, FIRST);
+  assert.deepEqual(last.urls.sort(), ['http://www.github.com/one?tab=code', FIRST].sort());
+  assert.equal(app.list.children.length, 3, 'history candidate is completely removed from the list');
+});
+
+test('Shift+Delete removes auto-selected candidates; Shift+Backspace requires navigation or empty input', async () => {
+  const app = await boot();
+  app.type('git');
+  // Before navigation, Shift+Backspace must NOT delete (protects uppercase typing typos).
+  const bsBeforeNav = app.key('Backspace', { shiftKey: true });
+  assert.equal(bsBeforeNav.defaultPrevented, false);
+  assert.equal(app.actions().length, 0);
+
+  // Shift+Delete removes the auto-selected frequent candidate directly.
+  const del = app.key('Delete', { shiftKey: true });
+  assert.equal(del.defaultPrevented, true);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(app.actions(), [{ type: 'newtab:remove', source: 'frequent', url: FIRST }]);
+  assert.equal(app.input.value, 'git');
+
+  // Navigate to remaining candidate and delete with Shift+Backspace.
+  app.key('ArrowDown');
+  app.key('ArrowUp');
+  assert.equal(app.input.value, SECOND);
+  const bsAfterNav = app.key('Backspace', { shiftKey: true });
+  assert.equal(bsAfterNav.defaultPrevented, true);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(app.actions().at(-1), { type: 'newtab:remove', source: 'frequent', url: SECOND });
+  assert.equal(app.input.value, 'git', 'preview restores query when only search row remains');
 });

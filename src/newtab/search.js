@@ -182,15 +182,40 @@ export function recordVisit(table, { url, title }, now, { halfLife = HALF_LIFE, 
   }
   return next;
 }
+export function removeFrequent(table, url) {
+  const next = { ...(table || {}) };
+  if (!isOpenable(url)) return next;
+  const key = urlKey(url);
+  delete next[key];
+  for (const [entryKey, entry] of Object.entries(next)) {
+    if (entry?.url && urlKey(entry.url) === key) delete next[entryKey];
+  }
+  return next;
+}
+export function dismissTopSite(list, url, { max = MAX_FREQUENT } = {}) {
+  const current = Array.isArray(list) ? list : [];
+  if (!isOpenable(url)) return [...current];
+  const key = urlKey(url);
+  const next = current.filter(item => item !== key);
+  next.push(key);
+  return next.length > max ? next.slice(next.length - max) : next;
+}
+export function undismissTopSite(list, url) {
+  const current = Array.isArray(list) ? list : [];
+  if (!isOpenable(url)) return [...current];
+  const key = urlKey(url);
+  return current.filter(item => item !== key);
+}
 
 // ---------- Ranking ----------
 // Sources are searched in the user's priority order: frequent > history > bookmarks.
 // The tier dominates; within a tier, match quality then usage decides.
 export const TIERS = { frequent: 3, history: 2, bookmark: 1 };
 export const SOURCE_LABELS = { frequent: '常用', history: '历史', bookmark: '书签' };
-export function rank({ query = '', scope = null, frequent = {}, topSites = [], history = [], bookmarks = [], now = Date.now(), limit = 8, exclude = [] } = {}) {
+export function rank({ query = '', scope = null, frequent = {}, topSites = [], dismissedTopSites = [], history = [], bookmarks = [], now = Date.now(), limit = 8, exclude = [] } = {}) {
   const terms = tokenize(query);
   const excluded = new Set(exclude.map(urlKey));
+  const dismissed = new Set((dismissedTopSites || []).map(item => String(item || '').includes('://') ? urlKey(item) : String(item || '')));
   const byKey = new Map();
   function add(source, url, title, usage) {
     if (!isOpenable(url)) return;
@@ -211,7 +236,9 @@ export function rank({ query = '', scope = null, frequent = {}, topSites = [], h
     add('frequent', entry.url, entry.title, 1 - 1 / (1 + value));
   }
   // Chrome's own most-visited sites back up the table until Juyoo has learned enough.
-  for (const site of topSites) add('frequent', site.url, site.title, 0);
+  for (const site of topSites) {
+    if (!dismissed.has(urlKey(site.url))) add('frequent', site.url, site.title, 0);
+  }
   for (const item of history) {
     const visits = (item.visitCount || 0) + 2 * (item.typedCount || 0);
     const ageDays = Math.max(0, (now - (item.lastVisitTime || 0)) / 86_400_000);

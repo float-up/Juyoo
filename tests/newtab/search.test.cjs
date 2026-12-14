@@ -160,3 +160,29 @@ test('unified shortcut validation supports Lark aliases and custom programs with
   assert.equal(normalizeShortcuts(undefined).some(item => item.mode === 'native'), false, 'native functionality is opt-in');
   assert.equal(parseShortcutInput('/lark', [] ).suggestions.length, 0, 'no hidden forced builtin');
 });
+
+test('removing frequent entries and dismissing topSites clears their frequent weight without affecting other sources', async () => {
+  const { recordVisit, removeFrequent, dismissTopSite, undismissTopSite, rank } = await load();
+  let table = {};
+  table = recordVisit(table, { url: 'https://wrong.example/page', title: 'Wrong' }, NOW);
+  table = recordVisit(table, { url: 'https://right.example/page', title: 'Right' }, NOW);
+  table['legacy-key'] = { url: 'http://www.wrong.example/page/#frag', title: 'Wrong Legacy', score: 9, t: NOW };
+  table = removeFrequent(table, 'https://wrong.example/page/');
+  assert.deepEqual(Object.keys(table), ['right.example/page']);
+
+  let dismissed = dismissTopSite([], 'https://www.wrong.example/page/');
+  assert.deepEqual(dismissed, ['wrong.example/page']);
+  const results = rank({
+    query: 'page', now: NOW,
+    frequent: table,
+    topSites: [{ url: 'https://wrong.example/page', title: 'Wrong' }],
+    dismissedTopSites: dismissed,
+    history: [{ url: 'https://wrong.example/page', title: 'Wrong', visitCount: 5, lastVisitTime: NOW }],
+  });
+  assert.deepEqual(results.map(item => [item.source, item.url]), [
+    ['frequent', 'https://right.example/page'],
+    ['history', 'https://wrong.example/page'],
+  ]);
+  dismissed = undismissTopSite(dismissed, 'https://wrong.example/page');
+  assert.deepEqual(dismissed, []);
+});
